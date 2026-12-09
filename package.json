@@ -1,0 +1,17 @@
+{
+  "name": "case-tracking-register",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ระบบติดตามสถานะใบคดี (Thai Medico-Legal Case Tracking Register PWA)",
+  "scripts": {
+    "dev": "node server/scripts/dev-all.mjs",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build": "npm run build --prefix server && npm run build --prefix client",
+    "build:server": "npm run build --prefix server",
+    "build:client": "npm run build --prefix client",
+    "test": "npm test --prefix server",
+    "start": "npm start --prefix server",
+    "generate:vapid": "npm run generate:vapid --prefix server"
+  }
+}
