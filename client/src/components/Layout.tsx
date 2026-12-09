@@ -207,6 +207,25 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Admin Audit Log Top-Bar Button (Desktop & Mobile) */}
+            {user.role === 'ADMIN' && (
+              <NavLink
+                to="/audit-logs"
+                className={({ isActive }) =>
+                  `flex h-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                    isActive
+                      ? 'border-teal-300 bg-teal-50 text-teal-800 shadow-sm'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700'
+                  }`
+                }
+                aria-label="ประวัติการใช้งาน (Log)"
+                title="ประวัติการใช้งาน (Log)"
+              >
+                <ScrollText className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">ประวัติ Log</span>
+              </NavLink>
+            )}
+
             {/* Notification Bell */}
             <div className="relative" ref={dropdownRef}>
               <button
