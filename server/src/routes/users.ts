@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../db/database.js';
-import { requireAuth } from '../middleware/auth.js';
+import { logAuditAction, requireAuth } from '../middleware/auth.js';
 import {
   getEffectivePermissionsForUser,
   getRolePermissionsMap,
@@ -179,6 +179,14 @@ router.post(
     );
 
     const user = await getUserWithCountById(Number(result.lastInsertRowid));
+    await logAuditAction({
+      userId: req.user!.id,
+      username: req.user!.username,
+      action: 'USER_CREATED',
+      targetType: 'user',
+      targetId: user?.id ?? Number(result.lastInsertRowid),
+      details: `สร้างบัญชีผู้ใช้ ${username} (${role})`,
+    });
     res.status(201).json({ user });
   })
 );
@@ -273,6 +281,15 @@ router.patch(
     );
 
     const user = await getUserWithCountById(userId);
+    const pwChanged = typeof body.password === 'string' && body.password.trim().length > 0;
+    await logAuditAction({
+      userId: req.user!.id,
+      username: req.user!.username,
+      action: 'USER_UPDATED',
+      targetType: 'user',
+      targetId: userId,
+      details: `แก้ไขข้อมูลผู้ใช้ ${existing.username} (${nextRole})${pwChanged ? ' [รีเซ็ตรหัสผ่าน]' : ''}`,
+    });
     res.json({ user });
   })
 );
@@ -295,7 +312,10 @@ router.delete(
       return;
     }
 
-    const existing = await db.get<{ id: number }>('SELECT id FROM users WHERE id = ?', userId);
+    const existing = await db.get<{ id: number; username: string }>(
+      'SELECT id, username FROM users WHERE id = ?',
+      userId
+    );
 
     if (!existing) {
       res.status(404).json({ error: 'ไม่พบข้อมูลผู้ใช้งาน' });
@@ -332,6 +352,14 @@ router.delete(
     }
 
     await db.run('DELETE FROM users WHERE id = ?', userId);
+    await logAuditAction({
+      userId: req.user!.id,
+      username: req.user!.username,
+      action: 'USER_DELETED',
+      targetType: 'user',
+      targetId: userId,
+      details: `ลบบัญชีผู้ใช้ ${existing.username}`,
+    });
     res.json({ ok: true });
   })
 );

@@ -118,6 +118,18 @@ CREATE TABLE IF NOT EXISTS role_permissions (
   updated_at TEXT NOT NULL
 );
 
+-- 9. ตารางบันทึกเหตุการณ์ความปลอดภัย (Audit Log)
+CREATE TABLE IF NOT EXISTS audit_log (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+);
+
 -- Indexes สำหรับเพิ่มความเร็วในการค้นหา
 CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
 CREATE INDEX IF NOT EXISTS idx_cases_assigned_doctor ON cases(assigned_doctor_id);
@@ -125,6 +137,8 @@ CREATE INDEX IF NOT EXISTS idx_cases_tracking_code ON cases(tracking_code);
 CREATE INDEX IF NOT EXISTS idx_timeline_case_id ON case_timeline(case_id);
 CREATE INDEX IF NOT EXISTS idx_attachments_case_id ON case_attachments(case_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_audit_log_user_id ON audit_log(user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
 
 -- ค่าเริ่มต้นของ app_settings
 INSERT INTO app_settings (key, value) VALUES

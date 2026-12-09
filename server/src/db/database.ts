@@ -26,9 +26,13 @@ let pgPool: Pool | null = null;
 let initializedPromise: Promise<void> | null = null;
 let activeMode: 'postgres' | 'sqlite' | null = null;
 
+function getPostgresConnectionString(): string {
+  return (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+}
+
 export function isPostgres(): boolean {
   if (activeMode) return activeMode === 'postgres';
-  return Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0);
+  return getPostgresConnectionString().length > 0;
 }
 
 /**
@@ -171,7 +175,8 @@ export async function initDatabase(customSqlitePath?: string): Promise<void> {
     await closeDatabase();
   }
 
-  const usePostgres = !customSqlitePath && Boolean(process.env.DATABASE_URL?.trim());
+  const pgConnStr = getPostgresConnectionString();
+  const usePostgres = !customSqlitePath && pgConnStr.length > 0;
 
   if (!process.env.VERCEL) {
     try {
@@ -184,7 +189,7 @@ export async function initDatabase(customSqlitePath?: string): Promise<void> {
   if (usePostgres) {
     activeMode = 'postgres';
     pgPool = new Pool({
-      connectionString: process.env.DATABASE_URL!.trim(),
+      connectionString: pgConnStr,
       ssl: { rejectUnauthorized: false },
       max: 5,
       idleTimeoutMillis: 20_000,
@@ -342,11 +347,24 @@ function createSqliteSchema(sqlite: SqliteDatabaseSync): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      username TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL DEFAULT '',
+      target_id TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
     CREATE INDEX IF NOT EXISTS idx_cases_assigned_doctor ON cases(assigned_doctor_id);
     CREATE INDEX IF NOT EXISTS idx_cases_tracking_code ON cases(tracking_code);
     CREATE INDEX IF NOT EXISTS idx_timeline_case_id ON case_timeline(case_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id, is_read);
+    CREATE INDEX IF NOT EXISTS idx_audit_log_user_id ON audit_log(user_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
   `);
 
   // Safe migrations for existing SQLite databases
@@ -470,11 +488,24 @@ async function createPostgresSchema(pool: Pool): Promise<void> {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      username TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL DEFAULT '',
+      target_id TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
     CREATE INDEX IF NOT EXISTS idx_cases_assigned_doctor ON cases(assigned_doctor_id);
     CREATE INDEX IF NOT EXISTS idx_cases_tracking_code ON cases(tracking_code);
     CREATE INDEX IF NOT EXISTS idx_timeline_case_id ON case_timeline(case_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id, is_read);
+    CREATE INDEX IF NOT EXISTS idx_audit_log_user_id ON audit_log(user_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
   `);
 
   // Safe migrations for existing PostgreSQL tables

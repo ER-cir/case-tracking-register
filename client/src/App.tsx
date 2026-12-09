@@ -4,6 +4,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { NotificationProvider } from './contexts/NotificationContext';
+import { AuditLogsPage } from './pages/AuditLogsPage';
 import { CaseDetailPage } from './pages/CaseDetailPage';
 import { CasesListPage } from './pages/CasesListPage';
 import { CreateCasePage } from './pages/CreateCasePage';
@@ -17,9 +18,11 @@ import { UsersPage } from './pages/UsersPage';
 function ProtectedRoute({
   children,
   permission,
+  role,
 }: {
   children: React.ReactNode;
   permission?: string;
+  role?: string;
 }) {
   const { user, loading, hasPermission } = useAuth();
   if (loading) {
@@ -32,7 +35,7 @@ function ProtectedRoute({
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  if (permission && !hasPermission(permission)) {
+  if ((permission && !hasPermission(permission)) || (role && user.role !== role)) {
     return (
       <Layout>
         <div className="rounded-2xl border border-rose-200 bg-white p-10 text-center shadow-soft">
@@ -121,6 +124,14 @@ export function App() {
               element={
                 <ProtectedRoute>
                   <SettingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/audit-logs"
+              element={
+                <ProtectedRoute role="ADMIN">
+                  <AuditLogsPage />
                 </ProtectedRoute>
               }
             />

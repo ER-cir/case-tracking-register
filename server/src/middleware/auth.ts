@@ -4,8 +4,97 @@ import { db } from '../db/database.js';
 import { getEffectivePermissionsForUser } from '../services/permissionService.js';
 import { toSafeUser, type SafeUser, type UserRecord, type UserRole } from '../types.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'thai-medicolegal-case-tracking-secret-2026';
+const DEV_FALLBACK_JWT_SECRET = 'thai-medicolegal-case-tracking-secret-2026';
 const JWT_EXPIRES_IN = '7d';
+
+const LOGIN_THROTTLE_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
+const LOGIN_THROTTLE_MAX_ATTEMPTS = 10;
+
+interface LoginThrottleEntry {
+  count: number;
+  windowStart: number;
+}
+
+const loginAttempts = new Map<string, LoginThrottleEntry>();
+
+export function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+}
+
+export function getJwtSecret(): string {
+  const configured = process.env.JWT_SECRET?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (isProductionEnv()) {
+    throw new Error('JWT_SECRET environment variable must be set in production');
+  }
+  return DEV_FALLBACK_JWT_SECRET;
+}
+
+function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function getThrottleKey(req: Request, username: string): string {
+  return `${getClientIp(req)}::${username.trim().toLowerCase()}`;
+}
+
+export function isLoginThrottled(req: Request, username: string): boolean {
+  const key = getThrottleKey(req, username);
+  const entry = loginAttempts.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.windowStart > LOGIN_THROTTLE_WINDOW_MS) {
+    loginAttempts.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_THROTTLE_MAX_ATTEMPTS;
+}
+
+export function recordFailedLogin(req: Request, username: string): void {
+  const key = getThrottleKey(req, username);
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry || now - entry.windowStart > LOGIN_THROTTLE_WINDOW_MS) {
+    loginAttempts.set(key, { count: 1, windowStart: now });
+  } else {
+    entry.count += 1;
+  }
+}
+
+export function clearFailedLogin(req: Request, username: string): void {
+  loginAttempts.delete(getThrottleKey(req, username));
+}
+
+export function resetLoginThrottle(): void {
+  loginAttempts.clear();
+}
+
+export async function logAuditAction(params: {
+  userId?: number | null;
+  username?: string;
+  action: string;
+  targetType?: string;
+  targetId?: string | number | null;
+  details?: string;
+}): Promise<void> {
+  const nowIso = new Date().toISOString();
+  await db.run(
+    `INSERT INTO audit_log (user_id, username, action, target_type, target_id, details, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    params.userId ?? null,
+    params.username ?? '',
+    params.action,
+    params.targetType ?? '',
+    params.targetId != null ? String(params.targetId) : '',
+    params.details ?? '',
+    nowIso
+  );
+}
 
 export interface JwtPayload {
   userId: number;
@@ -27,12 +116,12 @@ export function signToken(user: SafeUser): string {
     username: user.username,
     role: user.role,
   };
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN });
 }
 
 export function verifyToken(token: string): JwtPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as JwtPayload;
+    return jwt.verify(token, getJwtSecret()) as JwtPayload;
   } catch {
     return null;
   }

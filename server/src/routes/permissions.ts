@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { logAuditAction, requireAuth } from '../middleware/auth.js';
 import {
   PERMISSION_DEFINITIONS,
   getEffectivePermissionsForUser,
@@ -74,6 +74,15 @@ router.put(
     const permissions = await updateRolePermissions(rawRole, validated);
     const role_permissions = await getRolePermissionsMap();
 
+    await logAuditAction({
+      userId: req.user!.id,
+      username: req.user!.username,
+      action: 'ROLE_PERMISSIONS_UPDATED',
+      targetType: 'role',
+      targetId: rawRole,
+      details: `ปรับปรุงสิทธิ์บทบาท ${rawRole} (${Object.keys(validated).join(', ')})`,
+    });
+
     res.json({
       role: rawRole,
       permissions,
@@ -87,8 +96,16 @@ router.post(
   '/reset',
   requireAuth,
   requirePermission('settings.manage'),
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const role_permissions = await resetRolePermissions();
+    await logAuditAction({
+      userId: req.user!.id,
+      username: req.user!.username,
+      action: 'PERMISSIONS_RESET',
+      targetType: 'role',
+      targetId: 'ALL',
+      details: 'คืนค่าสิทธิ์การใช้งานทุกบทบาทเป็นค่าเริ่มต้น',
+    });
     res.json({ role_permissions });
   })
 );

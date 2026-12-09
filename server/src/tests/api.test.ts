@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { initDatabase, closeDatabase, db } from '../db/database.js';
 import { seedDatabase } from '../db/seed.js';
 import { createApp } from '../app.js';
+import { getJwtSecret, resetLoginThrottle } from '../middleware/auth.js';
 import { checkSlaAlerts, stopSlaChecker } from '../services/slaService.js';
 
 let server: Server;
@@ -183,7 +184,7 @@ describe('Cases, RBAC & Full Workflow', () => {
     });
     assert.equal(created.status, 201);
     assert.equal(created.json.case.status, 'SUBMITTED');
-    assert.match(created.json.case.tracking_code, /^CASE-\d{4}-\d{4}$/);
+    assert.match(created.json.case.tracking_code, /^CASE-\d{4}-\d{4}-[A-Z2-7]{4}$/);
     workflowCaseId = created.json.case.id;
     workflowTrackingCode = created.json.case.tracking_code;
 
@@ -920,5 +921,172 @@ describe('Role & User Permission System (/api/permissions)', () => {
     assert.equal(resetRes.json.role_permissions.POLICE['case.view_all'], false);
     assert.equal(resetRes.json.role_permissions.NURSE['settings.manage'], true);
     assert.equal(resetRes.json.role_permissions.ADMIN['settings.manage'], true);
+  });
+});
+
+describe('Security & Governance Controls', () => {
+  test('JWT_SECRET fail-fast throws in production when unset', () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.JWT_SECRET;
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.JWT_SECRET;
+      assert.throws(() => getJwtSecret(), /JWT_SECRET/);
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevSecret === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = prevSecret;
+    }
+  });
+
+  test('GET /api/auth/demo-accounts returns 404 in production', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      const res = await api('/api/auth/demo-accounts');
+      assert.equal(res.status, 404);
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
+
+  test('POST /api/auth/login throttles after 10 failed attempts (429)', async () => {
+    resetLoginThrottle();
+    try {
+      for (let i = 0; i < 10; i++) {
+        const res = await api('/api/auth/login', {
+          method: 'POST',
+          body: { username: 'doctor3', password: 'wrong-password' },
+        });
+        assert.equal(res.status, 401);
+      }
+      const throttled = await api('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'doctor3', password: 'wrong-password' },
+      });
+      assert.equal(throttled.status, 429);
+    } finally {
+      resetLoginThrottle();
+    }
+  });
+
+  test('PATCH /api/auth/change-password validates, updates password, and writes audit_log', async () => {
+    const badCurrent = await api('/api/auth/change-password', {
+      method: 'PATCH',
+      token: tokens.doctor3,
+      body: { current_password: 'wrong', new_password: 'newpass123' },
+    });
+    assert.equal(badCurrent.status, 401);
+
+    const shortNew = await api('/api/auth/change-password', {
+      method: 'PATCH',
+      token: tokens.doctor3,
+      body: { current_password: '123456', new_password: '123' },
+    });
+    assert.equal(shortNew.status, 400);
+
+    const ok = await api('/api/auth/change-password', {
+      method: 'PATCH',
+      token: tokens.doctor3,
+      body: { current_password: '123456', new_password: 'newpass123' },
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.json.ok, true);
+
+    const loginNew = await api('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'doctor3', password: 'newpass123' },
+    });
+    assert.equal(loginNew.status, 200);
+
+    const audit = await db.get<{ action: string; username: string }>(
+      "SELECT action, username FROM audit_log WHERE username = 'doctor3' AND action = 'PASSWORD_CHANGED' ORDER BY id DESC LIMIT 1"
+    );
+    assert.ok(audit);
+    assert.equal(audit.action, 'PASSWORD_CHANGED');
+
+    // Restore original password
+    const restore = await api('/api/auth/change-password', {
+      method: 'PATCH',
+      token: loginNew.json.token,
+      body: { current_password: 'newpass123', new_password: '123456' },
+    });
+    assert.equal(restore.status, 200);
+  });
+
+  test('POST /api/cases/:id/attachments rejects disallowed file types with 400', async () => {
+    const form = new FormData();
+    form.append('file', new Blob(['malicious'], { type: 'text/plain' }), 'script.txt');
+    const res = await api('/api/cases/1/attachments', {
+      method: 'POST',
+      token: tokens.police1,
+      formData: form,
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test('POST /api/cases generates randomized tracking code CASE-YYYY-NNNN-XXXX', async () => {
+    const created = await api('/api/cases', {
+      method: 'POST',
+      token: tokens.police1,
+      body: {
+        police_doc_no: 'ตช 0015/9999',
+        police_station: 'สน.พญาไท',
+        officer_name: 'ร.ต.อ. ทดสอบ',
+        patient_name: 'นายทดสอบ รหัสคดี',
+        priority: 'NORMAL',
+      },
+    });
+    assert.equal(created.status, 201);
+    assert.match(created.json.case.tracking_code, /^CASE-\d{4}-\d{4}-[A-Z2-7]{4}$/);
+  });
+
+  test('GET /api/audit-logs enforces ADMIN-only access and supports filtering', async () => {
+    // Non-admin roles must be rejected with 403
+    for (const roleUser of ['police1', 'nurse1', 'doctor1']) {
+      const denied = await api('/api/audit-logs', { token: tokens[roleUser] });
+      assert.equal(denied.status, 403, `${roleUser} should not access audit-logs`);
+    }
+
+    // Create a temporary ADMIN user and login
+    const createAdmin = await api('/api/users', {
+      method: 'POST',
+      token: tokens.nurse1,
+      body: {
+        username: 'admin_audit_test',
+        password: 'adminpassword',
+        full_name: 'ผู้ดูแลระบบ ทดสอบ',
+        role: 'ADMIN',
+        department_or_station: 'ศูนย์คอมพิวเตอร์',
+      },
+    });
+    assert.equal(createAdmin.status, 201);
+
+    const adminLogin = await api('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin_audit_test', password: 'adminpassword' },
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.json.token;
+
+    // Admin can list audit logs
+    const res = await api('/api/audit-logs?limit=20', { token: adminToken });
+    assert.equal(res.status, 200);
+    assert.ok(Array.isArray(res.json.logs));
+    assert.ok(res.json.total >= 1);
+    assert.ok(res.json.actions.includes('PASSWORD_CHANGED'));
+    assert.ok(res.json.actions.includes('USER_CREATED'));
+
+    // Filter by action
+    const filtered = await api('/api/audit-logs?action=PASSWORD_CHANGED&search=doctor3', {
+      token: adminToken,
+    });
+    assert.equal(filtered.status, 200);
+    assert.ok(filtered.json.logs.length >= 1);
+    for (const entry of filtered.json.logs) {
+      assert.equal(entry.action, 'PASSWORD_CHANGED');
+    }
   });
 });

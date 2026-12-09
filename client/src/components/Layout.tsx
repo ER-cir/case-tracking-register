@@ -4,10 +4,12 @@ import {
   CheckCheck,
   FilePlus2,
   FolderKanban,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   QrCode,
   RefreshCw,
+  ScrollText,
   Settings,
   Siren,
   Users,
@@ -69,6 +71,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
       : []),
     ...(canViewDuty ? [{ to: '/duty', label: 'ตารางแพทย์เวร', icon: CalendarClock, end: true }] : []),
     ...(canManageUsers ? [{ to: '/users', label: 'จัดการผู้ใช้งาน', icon: Users, end: true }] : []),
+    ...(user.role === 'ADMIN'
+      ? [{ to: '/audit-logs', label: 'ประวัติการใช้งาน (Log)', icon: ScrollText, end: true }]
+      : []),
     { to: '/settings', label: 'ตั้งค่า & แจ้งเตือน', icon: Settings, end: true },
   ];
 
@@ -141,14 +146,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 {user.department_or_station || user.department || user.station}
               </div>
             )}
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              ออกจากระบบ
-            </button>
+            <div className="mt-3 flex flex-col gap-1.5">
+              <Link
+                to="/settings#change-password"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                เปลี่ยนรหัสผ่าน
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                ออกจากระบบ
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -295,6 +309,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </div>
               )}
             </div>
+
+            <Link
+              to="/settings#change-password"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-teal-50 hover:text-teal-700 lg:hidden"
+              aria-label="เปลี่ยนรหัสผ่าน"
+              title="เปลี่ยนรหัสผ่าน"
+            >
+              <KeyRound className="h-4 w-4" />
+            </Link>
 
             <button
               type="button"

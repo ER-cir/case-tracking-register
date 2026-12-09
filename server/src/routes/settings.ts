@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { logAuditAction, requireAuth } from '../middleware/auth.js';
 import { hasPermission, requirePermission } from '../services/permissionService.js';
 import { getSettings, updateSettings } from '../services/settingsService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -34,6 +34,14 @@ router.put(
   requirePermission('settings.manage'),
   asyncHandler(async (req, res) => {
     const updated = await updateSettings(req.body ?? {});
+    await logAuditAction({
+      userId: req.user!.id,
+      username: req.user!.username,
+      action: 'SETTINGS_UPDATED',
+      targetType: 'settings',
+      targetId: 'app_settings',
+      details: 'อัปเดตการตั้งค่าระบบ (SLA / Webhook / LINE)',
+    });
     res.json({ settings: updated });
   })
 );

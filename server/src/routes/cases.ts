@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { db } from '../db/database.js';
@@ -32,10 +34,44 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
+
+const ALLOWED_UPLOAD_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = (file.mimetype || '').toLowerCase();
+    if (ALLOWED_UPLOAD_MIME_TYPES.has(mime) && ALLOWED_UPLOAD_EXTENSIONS.has(ext)) {
+      cb(null, true);
+      return;
+    }
+    const err = new Error('รองรับเฉพาะไฟล์ PDF, JPG, PNG และ WEBP เท่านั้น') as Error & {
+      status?: number;
+    };
+    err.status = 400;
+    cb(err);
+  },
 });
+
+const TRACKING_RANDOM_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function generateTrackingSuffix(length = 4): string {
+  const bytes = crypto.randomBytes(length);
+  let suffix = '';
+  for (let i = 0; i < length; i++) {
+    suffix += TRACKING_RANDOM_ALPHABET[bytes[i] % TRACKING_RANDOM_ALPHABET.length];
+  }
+  return suffix;
+}
 
 function fixOriginalName(name: string): string {
   // Handle UTF-8 filenames decoded as latin1 by busboy/multer
@@ -68,7 +104,7 @@ async function generateTrackingCode(): Promise<string> {
       nextSeq = lastNum + 1;
     }
   }
-  return `${prefix}${String(nextSeq).padStart(4, '0')}`;
+  return `${prefix}${String(nextSeq).padStart(4, '0')}-${generateTrackingSuffix(4)}`;
 }
 
 function enrichCase(

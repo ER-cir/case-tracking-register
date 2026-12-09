@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  AuditLogsResponse,
   CaseAttachment,
   CaseItem,
   CasePriority,
@@ -137,6 +138,12 @@ export const api = {
     }),
 
   me: () => request<{ user: User }>('/api/auth/me'),
+
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ ok: boolean; message: string }>('/api/auth/change-password', {
+      method: 'PATCH',
+      body: JSON.stringify({ current_password, new_password }),
+    }),
 
   getDemoAccounts: () => request<{ accounts: DemoAccount[] }>('/api/auth/demo-accounts'),
 
@@ -296,6 +303,22 @@ export const api = {
 
   // Permissions
   getPermissions: () => request<PermissionsResponse>('/api/permissions'),
+
+  // Audit Logs (ADMIN only)
+  getAuditLogs: (params?: {
+    action?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.action && params.action !== 'ALL') qs.set('action', params.action);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return request<AuditLogsResponse>(`/api/audit-logs${query}`);
+  },
 
   updateRolePermissions: (role: UserRole, permissions: Record<string, boolean>) =>
     request<{

@@ -1,7 +1,15 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { db } from '../db/database.js';
-import { requireAuth, signToken } from '../middleware/auth.js';
+import {
+  clearFailedLogin,
+  isLoginThrottled,
+  isProductionEnv,
+  logAuditAction,
+  recordFailedLogin,
+  requireAuth,
+  signToken,
+} from '../middleware/auth.js';
 import {
   getEffectivePermissionsForUser,
   hasPermission,
@@ -21,19 +29,47 @@ router.post(
       return;
     }
 
+    const normalizedUsername = String(username).trim();
+
+    if (isLoginThrottled(req, normalizedUsername)) {
+      res.status(429).json({
+        error: 'พยายามเข้าสู่ระบบผิดพลาดเกินกำหนด กรุณารอ 10 นาทีแล้วลองใหม่อีกครั้ง',
+      });
+      return;
+    }
+
     const user = await db.get<UserRecord>(
       'SELECT * FROM users WHERE username = ?',
-      String(username).trim()
+      normalizedUsername
     );
 
     if (!user || !bcrypt.compareSync(String(password), user.password_hash)) {
+      recordFailedLogin(req, normalizedUsername);
+      void logAuditAction({
+        userId: user?.id ?? null,
+        username: normalizedUsername,
+        action: 'LOGIN_FAILED',
+        targetType: 'auth',
+        targetId: normalizedUsername,
+        details: 'เข้าสู่ระบบไม่สำเร็จ (ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง)',
+      }).catch(() => {});
       res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       return;
     }
 
+    clearFailedLogin(req, normalizedUsername);
+
     const permissions = await getEffectivePermissionsForUser(user);
     const safeUser = toSafeUser(user, permissions);
     const token = signToken(safeUser);
+    void logAuditAction({
+      userId: user.id,
+      username: user.username,
+      action: 'LOGIN_SUCCESS',
+      targetType: 'auth',
+      targetId: user.id,
+      details: `เข้าสู่ระบบสำเร็จ (${user.role})`,
+    }).catch(() => {});
     res.json({ token, user: safeUser });
   })
 );
@@ -42,9 +78,59 @@ router.get('/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
+router.patch(
+  '/change-password',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const currentPassword = String(req.body?.current_password ?? '');
+    const newPassword = String(req.body?.new_password ?? '');
+
+    if (!currentPassword || !newPassword) {
+      res.status(400).json({ error: 'กรุณากรอกรหัสผ่านปัจจุบันและรหัสผ่านใหม่' });
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      res.status(400).json({ error: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 6 ตัวอักษร' });
+      return;
+    }
+
+    if (currentPassword === newPassword) {
+      res.status(400).json({ error: 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านปัจจุบัน' });
+      return;
+    }
+
+    const row = await db.get<UserRecord>('SELECT * FROM users WHERE id = ?', user.id);
+    if (!row || !bcrypt.compareSync(currentPassword, row.password_hash)) {
+      res.status(401).json({ error: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' });
+      return;
+    }
+
+    const newHash = bcrypt.hashSync(newPassword, 10);
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', newHash, user.id);
+
+    await logAuditAction({
+      userId: user.id,
+      username: user.username,
+      action: 'PASSWORD_CHANGED',
+      targetType: 'user',
+      targetId: user.id,
+      details: 'ผู้ใช้เปลี่ยนรหัสผ่านด้วยตนเอง',
+    });
+
+    res.json({ ok: true, message: 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว' });
+  })
+);
+
 router.get(
   '/demo-accounts',
   asyncHandler(async (_req, res) => {
+    if (isProductionEnv() && process.env.ALLOW_DEMO_ACCOUNTS !== 'true') {
+      res.status(404).json({ error: 'ไม่พบเส้นทาง API ที่ร้องขอ' });
+      return;
+    }
+
     const rows = await db.all<UserRecord>(
       `SELECT id, username, full_name, role, department, phone, is_on_duty, created_at
        FROM users

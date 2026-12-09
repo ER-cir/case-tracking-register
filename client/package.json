@@ -9,7 +9,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "case-tracking-register": "file:..",
     "html5-qrcode": "^2.3.9",
     "lucide-react": "^0.469.0",
     "qrcode.react": "^4.2.0",

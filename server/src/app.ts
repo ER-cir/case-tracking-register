@@ -2,7 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
+import multer from 'multer';
 import { SERVER_ROOT, UPLOADS_DIR, ensureInitialized, isPostgres } from './db/database.js';
+import { getJwtSecret } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import casesRoutes from './routes/cases.js';
 import trackRoutes from './routes/track.js';
@@ -10,15 +12,46 @@ import notificationsRoutes from './routes/notifications.js';
 import settingsRoutes from './routes/settings.js';
 import usersRoutes from './routes/users.js';
 import permissionsRoutes from './routes/permissions.js';
+import auditLogsRoutes from './routes/auditLogs.js';
 import { checkSlaOverdue } from './services/slaService.js';
 import { asyncHandler } from './utils/asyncHandler.js';
 
 export { ensureInitialized };
 
 export function createApp(): express.Express {
+  // Fail-fast in production if JWT_SECRET is missing
+  getJwtSecret();
+
   const app = express();
 
-  app.use(cors());
+  const allowedOriginsRaw = process.env.ALLOWED_ORIGINS?.trim() || '';
+  const allowedOrigins = allowedOriginsRaw
+    ? allowedOriginsRaw
+        .split(',')
+        .map((o) => o.trim().replace(/\/+$/, ''))
+        .filter(Boolean)
+    : [];
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.length === 0) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (allowedOrigins.includes(normalized)) {
+          callback(null, true);
+          return;
+        }
+        const err = new Error('ไม่อนุญาตให้เข้าถึงจากโดเมนนี้ (CORS)') as Error & {
+          status?: number;
+        };
+        err.status = 403;
+        callback(err);
+      },
+    })
+  );
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
 
@@ -70,6 +103,7 @@ export function createApp(): express.Express {
   app.use('/api/settings', settingsRoutes);
   app.use('/api/users', usersRoutes);
   app.use('/api/permissions', permissionsRoutes);
+  app.use('/api/audit-logs', auditLogsRoutes);
 
   // API 404 fallback
   app.use('/api', (_req, res) => {
@@ -99,11 +133,19 @@ export function createApp(): express.Express {
   // Error handler
   app.use(
     (
-      err: Error & { status?: number },
+      err: Error & { status?: number; code?: string },
       _req: express.Request,
       res: express.Response,
       _next: express.NextFunction
     ) => {
+      if (err instanceof multer.MulterError) {
+        const message =
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'ขนาดไฟล์เกินกำหนด (สูงสุด 15 MB)'
+            : `อัปโหลดไฟล์ไม่สำเร็จ: ${err.message}`;
+        res.status(400).json({ error: message });
+        return;
+      }
       const status = err.status || 500;
       res.status(status).json({ error: err.message || 'เกิดข้อผิดพลาดภายในระบบ' });
     }

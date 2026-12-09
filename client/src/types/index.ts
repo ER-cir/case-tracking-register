@@ -167,3 +167,22 @@ export interface AppSettings {
   line_channel_access_token?: string;
   [key: string]: string | number | undefined;
 }
+
+export interface AuditLogEntry {
+  id: number;
+  user_id: number | null;
+  username: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  details: string;
+  created_at: string;
+}
+
+export interface AuditLogsResponse {
+  logs: AuditLogEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  actions: string[];
+}

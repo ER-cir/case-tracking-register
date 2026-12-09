@@ -4,6 +4,7 @@ import {
   BellRing,
   CheckCircle2,
   Clock,
+  KeyRound,
   Lock,
   RotateCcw,
   Save,
@@ -14,6 +15,7 @@ import {
   Webhook,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
@@ -40,6 +42,7 @@ const ROLE_COLUMNS: Array<{ role: UserRole; label: string; shortLabel: string }>
 export function SettingsPage() {
   const { hasPermission, refreshUser } = useAuth();
   const { pushLocalToast } = useNotifications();
+  const location = useLocation();
   const canEditSystemSettings = hasPermission('settings.manage');
 
   const [pushSubscribed, setPushSubscribed] = useState(false);
@@ -57,6 +60,14 @@ export function SettingsPage() {
   });
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
+
+  // Change Password state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSavedOk, setPwSavedOk] = useState(false);
 
   // Role Permission Matrix state
   const [permDefs, setPermDefs] = useState<PermissionDefinition[]>([]);
@@ -87,6 +98,13 @@ export function SettingsPage() {
       setPermLoading(false);
     }
   }, [canEditSystemSettings]);
+
+  useEffect(() => {
+    if (location.hash === '#change-password') {
+      const el = document.getElementById('change-password');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.hash]);
 
   useEffect(() => {
     getCurrentPushSubscription().then((sub) => setPushSubscribed(Boolean(sub)));
@@ -234,6 +252,42 @@ export function SettingsPage() {
     if (next) playNotificationChime();
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwSavedOk(false);
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setPwError('กรุณากรอกข้อมูลรหัสผ่านให้ครบทุกช่อง');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPwError('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน');
+      return;
+    }
+
+    setPwSaving(true);
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwSavedOk(true);
+      pushLocalToast('เปลี่ยนรหัสผ่านสำเร็จ', 'ระบบได้บันทึกรหัสผ่านใหม่และประวัติการใช้งานแล้ว');
+      setTimeout(() => setPwSavedOk(false), 4000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'ไม่สามารถเปลี่ยนรหัสผ่านได้';
+      setPwError(msg);
+      pushLocalToast('เปลี่ยนรหัสผ่านไม่สำเร็จ', msg);
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -343,6 +397,89 @@ export function SettingsPage() {
           </button>
         </div>
       </div>
+
+      {/* Change Password Card (All logged-in users) */}
+      <form
+        id="change-password"
+        onSubmit={handleChangePassword}
+        className="scroll-mt-20 space-y-4 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-soft"
+      >
+        <div>
+          <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900">
+            <KeyRound className="h-5 w-5 text-teal-700" />
+            เปลี่ยนรหัสผ่านบัญชีผู้ใช้
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500">
+            กำหนดรหัสผ่านใหม่อย่างน้อย 6 ตัวอักษร การเปลี่ยนรหัสผ่านจะถูกบันทึกใน Audit Log ของระบบ
+          </p>
+        </div>
+
+        {pwError && (
+          <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{pwError}</span>
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              รหัสผ่านปัจจุบัน
+            </label>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="กรอกรหัสผ่านปัจจุบัน"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)
+            </label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="กรอกรหัสผ่านใหม่"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              ยืนยันรหัสผ่านใหม่
+            </label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-teal-600"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
+          {pwSavedOk && (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4" />
+              เปลี่ยนรหัสผ่านเรียบร้อยแล้ว
+            </span>
+          )}
+          <button
+            type="submit"
+            disabled={pwSaving}
+            className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-60"
+          >
+            <KeyRound className="h-4 w-4" />
+            {pwSaving ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่านใหม่'}
+          </button>
+        </div>
+      </form>
 
       {/* System Settings (settings.manage) */}
       {canEditSystemSettings && (
