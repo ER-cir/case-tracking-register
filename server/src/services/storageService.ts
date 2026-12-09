@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { put } from '@vercel/blob';
 import { UPLOADS_DIR } from '../db/database.js';
 
 let supabaseClient: SupabaseClient | null = null;
@@ -45,6 +46,16 @@ export async function saveUploadedFile(
 ): Promise<StoredFileResult> {
   const ext = path.extname(file.originalname || '').slice(0, 16);
   const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+
+  // Vercel Blob (public bucket). Credentials auto-injected via BLOB_STORE_ID etc.
+  if (process.env.BLOB_STORE_ID) {
+    const objectPath = `cases/${caseId}/${filename}`;
+    const { url } = await put(objectPath, file.buffer, {
+      access: 'public',
+      contentType: file.mimetype || 'application/octet-stream',
+    });
+    return { filename, url };
+  }
 
   if (isSupabaseStorageConfigured()) {
     const bucket = process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'case-attachments';

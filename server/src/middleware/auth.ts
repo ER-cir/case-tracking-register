@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { db } from '../db/database.js';
 import { getEffectivePermissionsForUser } from '../services/permissionService.js';
 import { toSafeUser, type SafeUser, type UserRecord, type UserRole } from '../types.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 const DEV_FALLBACK_SECRET = 'thai-medicolegal-case-tracking-secret-2026';
 const JWT_SECRET = (() => {
@@ -51,12 +52,32 @@ export function verifyToken(token: string): JwtPayload | null {
 export async function getUserFromToken(token: string): Promise<SafeUser | null> {
   const decoded = verifyToken(token);
   if (!decoded) return null;
-
   const row = await db.get<UserRecord>('SELECT * FROM users WHERE id = ?', decoded.userId);
   if (!row) return null;
-
   const permissions = await getEffectivePermissionsForUser(row);
   return toSafeUser(row, permissions);
+}
+
+/** Log an audit event (admin-only) */
+export async function logAuditAction(
+  action: string,
+  targetType: string,
+  targetId: number | null,
+  details: string,
+  req: Request
+): Promise<void> {
+  const user = req.user;
+  await db.run(
+    `INSERT INTO audit_log (user_id, username, action, target_type, target_id, details, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    user?.id ?? 0,
+    user?.username ?? 'anonymous',
+    action,
+    targetType,
+    targetId,
+    details,
+    new Date().toISOString()
+  );
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {

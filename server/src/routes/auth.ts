@@ -80,6 +80,50 @@ router.get('/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });
 
+router.patch(
+  '/change-password',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body ?? {};
+    if (!currentPassword || !newPassword) {
+      res.status(400).json({ error: 'กรุณากรอกรหัสผ่านปัจจุบันและรหัสผ่านใหม่' });
+      return;
+    }
+    if (newPassword.length < 6) {
+      res.status(400).json({ error: 'รหัสผ่านใหม่ต้องอย่างน้อย 6 ตัวอักษร' });
+      return;
+    }
+
+    const user = req.user ? await db.get<UserRecord>(
+      'SELECT * FROM users WHERE id = ?',
+      req.user.id
+    ) : null;
+
+    if (!user || !bcrypt.compareSync(String(currentPassword), user.password_hash)) {
+      res.status(401).json({ error: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' });
+      return;
+    }
+
+    const hashedNewPassword = bcrypt.hashSync(String(newPassword), 10);
+    await db.run(
+      'UPDATE users SET password_hash = ? WHERE id = ?',
+      hashedNewPassword,
+      user.id
+    );
+
+    // Log audit action
+    await import('../middleware/auth.js').then((m) => m.logAuditAction(
+      'PASSWORD_CHANGED',
+      'user',
+      user.id,
+      'ผู้ใช้เปลี่ยนรหัสผ่านของตนเอง',
+      req
+    ));
+
+    res.json({ message: 'เปลี่ยนรหัสผ่านสำเร็จ กรุณาเข้าสู่ระบบใหม่' });
+  })
+);
+
 router.get(
   '/demo-accounts',
   asyncHandler(async (_req, res) => {
