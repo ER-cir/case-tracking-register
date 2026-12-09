@@ -83,8 +83,10 @@ router.patch(
   requireAuth,
   asyncHandler(async (req, res) => {
     const user = req.user!;
-    const currentPassword = String(req.body?.current_password ?? '');
-    const newPassword = String(req.body?.new_password ?? '');
+    const currentPassword = String(
+      req.body?.current_password ?? req.body?.currentPassword ?? ''
+    );
+    const newPassword = String(req.body?.new_password ?? req.body?.newPassword ?? '');
 
     if (!currentPassword || !newPassword) {
       res.status(400).json({ error: 'กรุณากรอกรหัสผ่านปัจจุบันและรหัสผ่านใหม่' });
