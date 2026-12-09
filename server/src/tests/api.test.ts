@@ -183,7 +183,7 @@ describe('Cases, RBAC & Full Workflow', () => {
     });
     assert.equal(created.status, 201);
     assert.equal(created.json.case.status, 'SUBMITTED');
-    assert.match(created.json.case.tracking_code, /^CASE-\d{4}-\d{4}$/);
+    assert.match(created.json.case.tracking_code, /^CASE-\d{4}-\d{4}(-[A-Z0-9]{4})?$/);
     workflowCaseId = created.json.case.id;
     workflowTrackingCode = created.json.case.tracking_code;
 

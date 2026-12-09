@@ -4,7 +4,17 @@ import { db } from '../db/database.js';
 import { getEffectivePermissionsForUser } from '../services/permissionService.js';
 import { toSafeUser, type SafeUser, type UserRecord, type UserRole } from '../types.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'thai-medicolegal-case-tracking-secret-2026';
+const DEV_FALLBACK_SECRET = 'thai-medicolegal-case-tracking-secret-2026';
+const JWT_SECRET = (() => {
+  const fromEnv = process.env.JWT_SECRET?.trim();
+  if (fromEnv) return fromEnv;
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+    throw new Error(
+      'JWT_SECRET is not set. Refusing to start in production with the built-in fallback secret.'
+    );
+  }
+  return DEV_FALLBACK_SECRET;
+})();
 const JWT_EXPIRES_IN = '7d';
 
 export interface JwtPayload {

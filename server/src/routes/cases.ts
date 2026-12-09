@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
+import crypto from 'node:crypto';
+import path from 'node:path';
 import { db } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
@@ -32,9 +34,29 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+const ALLOWED_UPLOAD_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = (file.mimetype || '').toLowerCase();
+    const mimeOk =
+      ALLOWED_UPLOAD_MIME_TYPES.has(mime) || mime === 'application/octet-stream' || mime === '';
+    const extOk = ALLOWED_UPLOAD_EXTENSIONS.has(ext);
+    if (!mimeOk || !extOk) {
+      cb(new Error('ไฟล์แนบต้องเป็น PDF หรือรูปภาพ (JPG/PNG/WEBP) เท่านั้น'));
+      return;
+    }
+    cb(null, true);
+  },
 });
 
 function fixOriginalName(name: string): string {
@@ -48,6 +70,17 @@ function fixOriginalName(name: string): string {
     // ignore
   }
   return name;
+}
+
+const TRACKING_RANDOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function randomTrackingSuffix(length = 4): string {
+  const bytes = crypto.randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += TRACKING_RANDOM_ALPHABET[bytes[i] % TRACKING_RANDOM_ALPHABET.length];
+  }
+  return out;
 }
 
 async function generateTrackingCode(): Promise<string> {
@@ -68,7 +101,8 @@ async function generateTrackingCode(): Promise<string> {
       nextSeq = lastNum + 1;
     }
   }
-  return `${prefix}${String(nextSeq).padStart(4, '0')}`;
+  // Random suffix keeps the public /api/track lookup non-enumerable (codes are public).
+  return `${prefix}${String(nextSeq).padStart(4, '0')}-${randomTrackingSuffix()}`;
 }
 
 function enrichCase(

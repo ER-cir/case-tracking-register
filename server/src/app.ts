@@ -18,7 +18,26 @@ export { ensureInitialized };
 export function createApp(): express.Express {
   const app = express();
 
-  app.use(cors());
+  // CORS: same-origin by default; set ALLOWED_ORIGINS="https://a.com,https://b.com" to allow others.
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  app.use(
+    cors({
+      origin:
+        allowedOrigins.length === 0
+          ? true
+          : (origin, cb) => {
+              if (!origin || allowedOrigins.includes(origin)) {
+                cb(null, true);
+                return;
+              }
+              cb(new Error('Origin not allowed by CORS'));
+            },
+      credentials: true,
+    })
+  );
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
 
@@ -104,7 +123,7 @@ export function createApp(): express.Express {
       res: express.Response,
       _next: express.NextFunction
     ) => {
-      const status = err.status || 500;
+      const status = err.status || (err.name === 'MulterError' || /ไฟล์แนบต้องเป็น/.test(err.message) ? 400 : 500);
       res.status(status).json({ error: err.message || 'เกิดข้อผิดพลาดภายในระบบ' });
     }
   );

@@ -12,6 +12,35 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 
+// Simple in-memory login throttle: max 10 failed attempts per IP+username / 10 min.
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+const loginFailures = new Map<string, { count: number; resetAt: number }>();
+
+function loginThrottleKey(req: { ip?: string }, username: string): string {
+  return `${req.ip || 'unknown'}|${username.toLowerCase()}`;
+}
+
+function isLoginThrottled(key: string): boolean {
+  const entry = loginFailures.get(key);
+  if (!entry) return false;
+  if (Date.now() > entry.resetAt) {
+    loginFailures.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_MAX_FAILURES;
+}
+
+function recordLoginFailure(key: string): void {
+  const now = Date.now();
+  const entry = loginFailures.get(key);
+  if (!entry || now > entry.resetAt) {
+    loginFailures.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    return;
+  }
+  entry.count += 1;
+}
+
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
@@ -21,15 +50,24 @@ router.post(
       return;
     }
 
+    const throttleKey = loginThrottleKey(req, String(username).trim());
+    if (isLoginThrottled(throttleKey)) {
+      res.status(429).json({ error: 'พยายามเข้าสู่ระบบผิดพลาดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่' });
+      return;
+    }
+
     const user = await db.get<UserRecord>(
       'SELECT * FROM users WHERE username = ?',
       String(username).trim()
     );
 
     if (!user || !bcrypt.compareSync(String(password), user.password_hash)) {
+      recordLoginFailure(throttleKey);
       res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       return;
     }
+
+    loginFailures.delete(throttleKey);
 
     const permissions = await getEffectivePermissionsForUser(user);
     const safeUser = toSafeUser(user, permissions);
@@ -45,6 +83,11 @@ router.get('/me', requireAuth, (req, res) => {
 router.get(
   '/demo-accounts',
   asyncHandler(async (_req, res) => {
+    // Demo/test helper only — never expose the staff directory in production.
+    if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+      res.status(404).json({ error: 'ไม่พบเส้นทาง API ที่ร้องขอ' });
+      return;
+    }
     const rows = await db.all<UserRecord>(
       `SELECT id, username, full_name, role, department, phone, is_on_duty, created_at
        FROM users
