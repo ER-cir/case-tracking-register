@@ -19,6 +19,7 @@ import {
   type CaseStatus,
   type CaseWithMeta,
   type PermissionKey,
+  type SafeUser,
   type TimelineRecord,
   type UserRole,
 } from '../types.js';
@@ -29,7 +30,7 @@ import {
   notifyUsers,
 } from '../services/notificationService.js';
 import { broadcastSse } from '../services/sseService.js';
-import { saveUploadedFile } from '../services/storageService.js';
+import { readStoredFile, saveUploadedFile } from '../services/storageService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
@@ -785,6 +786,26 @@ router.get(
   })
 );
 
+async function canAccessCase(
+  user: SafeUser,
+  caseRow: Pick<CaseRecord, 'created_by' | 'received_by' | 'assigned_doctor_id' | 'police_station'>
+): Promise<boolean> {
+  if (await hasPermission(user.id, 'case.view_all')) {
+    return true;
+  }
+  if (user.role === 'POLICE') {
+    return caseRow.created_by === user.id || caseRow.police_station === user.department;
+  }
+  if (user.role === 'DOCTOR') {
+    return caseRow.assigned_doctor_id === user.id || caseRow.created_by === user.id;
+  }
+  return (
+    caseRow.created_by === user.id ||
+    caseRow.received_by === user.id ||
+    caseRow.assigned_doctor_id === user.id
+  );
+}
+
 // GET /api/cases/:id
 router.get(
   '/:id',
@@ -811,15 +832,9 @@ router.get(
       return;
     }
 
-    // POLICE without case.view_all can only view their own cases / station's cases
     const user = req.user!;
-    if (
-      user.role === 'POLICE' &&
-      !(await hasPermission(user.id, 'case.view_all')) &&
-      details.case.created_by !== user.id &&
-      details.case.police_station !== user.department
-    ) {
-      res.status(403).json({ error: 'ไม่มีสิทธิ์เข้าถึงใบคดีของสถานีอื่น' });
+    if (!(await canAccessCase(user, details.case))) {
+      res.status(403).json({ error: 'ไม่มีสิทธิ์เข้าถึงใบคดีนี้' });
       return;
     }
 
@@ -1085,13 +1100,8 @@ router.post(
       return;
     }
 
-    if (
-      user.role === 'POLICE' &&
-      !(await hasPermission(user.id, 'case.view_all')) &&
-      existing.created_by !== user.id &&
-      existing.police_station !== user.department
-    ) {
-      res.status(403).json({ error: 'ไม่มีสิทธิ์เร่งรัดใบคดีของสถานีอื่น' });
+    if (!(await canAccessCase(user, existing))) {
+      res.status(403).json({ error: 'ไม่มีสิทธิ์เร่งรัดใบคดีนี้' });
       return;
     }
 
@@ -1211,9 +1221,19 @@ router.post(
       return;
     }
 
-    const existing = await db.get<{ id: number }>('SELECT id FROM cases WHERE id = ?', caseId);
+    const existing = await db.get<
+      Pick<CaseRecord, 'id' | 'created_by' | 'received_by' | 'assigned_doctor_id' | 'police_station'>
+    >(
+      'SELECT id, created_by, received_by, assigned_doctor_id, police_station FROM cases WHERE id = ?',
+      caseId
+    );
     if (!existing) {
       res.status(404).json({ error: 'ไม่พบข้อมูลใบคดี' });
+      return;
+    }
+
+    if (!(await canAccessCase(user, existing))) {
+      res.status(403).json({ error: 'ไม่มีสิทธิ์แนบไฟล์ในใบคดีนี้' });
       return;
     }
 
@@ -1255,6 +1275,55 @@ router.post(
     });
 
     res.status(201).json({ attachment });
+  })
+);
+
+// GET /api/cases/:id/attachments/:attachmentId (authenticated PDPA-safe download)
+router.get(
+  '/:id/attachments/:attachmentId',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const caseId = Number(req.params.id);
+    const attachmentId = Number(req.params.attachmentId);
+
+    if (!Number.isInteger(caseId) || caseId <= 0 || !Number.isInteger(attachmentId) || attachmentId <= 0) {
+      res.status(400).json({ error: 'รหัสใบคดีหรือไฟล์แนบไม่ถูกต้อง' });
+      return;
+    }
+
+    const existing = await db.get<
+      Pick<CaseRecord, 'id' | 'created_by' | 'received_by' | 'assigned_doctor_id' | 'police_station'>
+    >(
+      'SELECT id, created_by, received_by, assigned_doctor_id, police_station FROM cases WHERE id = ?',
+      caseId
+    );
+    if (!existing) {
+      res.status(404).json({ error: 'ไม่พบข้อมูลใบคดี' });
+      return;
+    }
+
+    if (!(await canAccessCase(user, existing))) {
+      res.status(403).json({ error: 'ไม่มีสิทธิ์เข้าถึงไฟล์แนบของใบคดีนี้' });
+      return;
+    }
+
+    const attachment = await db.get<AttachmentRecord>(
+      'SELECT * FROM case_attachments WHERE id = ? AND case_id = ?',
+      attachmentId,
+      caseId
+    );
+    if (!attachment) {
+      res.status(404).json({ error: 'ไม่พบไฟล์แนบ' });
+      return;
+    }
+
+    const { buffer, contentType } = await readStoredFile(attachment);
+    const encodedName = encodeURIComponent(attachment.original_name || attachment.filename);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodedName}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
   })
 );
 

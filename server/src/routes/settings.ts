@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { logAuditAction, requireAuth } from '../middleware/auth.js';
 import { hasPermission, requirePermission } from '../services/permissionService.js';
-import { getSettings, updateSettings } from '../services/settingsService.js';
+import { getSettings, toSafeSettings, updateSettings } from '../services/settingsService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
@@ -20,11 +20,12 @@ router.get(
           webhook_url: '',
           line_target_id: '',
           line_channel_access_token: '',
+          line_channel_access_token_set: false,
         },
       });
       return;
     }
-    res.json({ settings });
+    res.json({ settings: toSafeSettings(settings) });
   })
 );
 
@@ -42,7 +43,7 @@ router.put(
       targetId: 'app_settings',
       details: 'อัปเดตการตั้งค่าระบบ (SLA / Webhook / LINE)',
     });
-    res.json({ settings: updated });
+    res.json({ settings: toSafeSettings(updated) });
   })
 );
 

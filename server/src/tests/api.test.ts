@@ -1,5 +1,6 @@
 import test, { describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { initDatabase, closeDatabase, db } from '../db/database.js';
@@ -1076,19 +1077,16 @@ describe('Security & Governance Controls', () => {
     });
     assert.equal(restoreNurse.status, 200);
 
-    // Create a temporary ADMIN user and login
-    const createAdmin = await api('/api/users', {
-      method: 'POST',
-      token: tokens.nurse1,
-      body: {
-        username: 'admin_audit_test',
-        password: 'adminpassword',
-        full_name: 'ผู้ดูแลระบบ ทดสอบ',
-        role: 'ADMIN',
-        department_or_station: 'ศูนย์คอมพิวเตอร์',
-      },
-    });
-    assert.equal(createAdmin.status, 201);
+    // Seed a temporary ADMIN user directly in DB (non-ADMIN cannot create ADMIN via API)
+    const adminHash = bcrypt.hashSync('adminpassword', 10);
+    await db.run(
+      `INSERT INTO users (username, password_hash, full_name, role, department, phone, is_on_duty)
+       VALUES (?, ?, ?, 'ADMIN', ?, '', 0)`,
+      'admin_audit_test',
+      adminHash,
+      'ผู้ดูแลระบบ ทดสอบ',
+      'ศูนย์คอมพิวเตอร์'
+    );
 
     const adminLogin = await api('/api/auth/login', {
       method: 'POST',
@@ -1190,5 +1188,179 @@ describe('Security & Governance Controls', () => {
     assert.equal(auditRes.status, 200);
     assert.ok(auditRes.json.actions.includes('CASE_CREATE'), 'audit_log should include CASE_CREATE');
     assert.ok(auditRes.json.actions.includes('CASE_EXPORT'), 'audit_log should include CASE_EXPORT');
+  });
+
+  test('Privilege escalation guard: NURSE cannot create, promote to, edit, or delete ADMIN accounts (403)', async () => {
+    const createDenied = await api('/api/users', {
+      method: 'POST',
+      token: tokens.nurse1,
+      body: {
+        username: 'escalated_admin',
+        password: 'password123',
+        full_name: 'แอดมินเถื่อน',
+        role: 'ADMIN',
+        department_or_station: 'IT',
+      },
+    });
+    assert.equal(createDenied.status, 403);
+
+    const adminRow = await db.get<{ id: number }>(
+      "SELECT id FROM users WHERE username = 'admin_audit_test'"
+    );
+    assert.ok(adminRow?.id);
+
+    const editAdminDenied = await api(`/api/users/${adminRow.id}`, {
+      method: 'PATCH',
+      token: tokens.nurse1,
+      body: { password: 'hackedpassword' },
+    });
+    assert.equal(editAdminDenied.status, 403);
+
+    const deleteAdminDenied = await api(`/api/users/${adminRow.id}`, {
+      method: 'DELETE',
+      token: tokens.nurse1,
+    });
+    assert.equal(deleteAdminDenied.status, 403);
+
+    const promoteDenied = await api('/api/users/1', {
+      method: 'PATCH',
+      token: tokens.nurse1,
+      body: { role: 'ADMIN' },
+    });
+    assert.equal(promoteDenied.status, 403);
+  });
+
+  test('IDOR protection: DOCTOR cannot view, upload to, or download attachments of another doctor case (403)', async () => {
+    const doc1Row = await db.get<{ id: number }>("SELECT id FROM users WHERE username = 'doctor1'");
+    assert.ok(doc1Row?.id);
+
+    const created = await api('/api/cases', {
+      method: 'POST',
+      token: tokens.nurse1,
+      body: {
+        police_doc_no: 'ตช IDOR-001',
+        police_station: 'สภ.เจาะไอร้อง',
+        officer_name: 'ร.ต.อ. พิทักษ์',
+        patient_name: 'นายความลับ ผู้ป่วย',
+        priority: 'NORMAL',
+        assigned_doctor_id: doc1Row.id,
+      },
+    });
+    assert.equal(created.status, 201);
+    const caseId = created.json.case.id;
+
+    const form = new FormData();
+    form.append('file', new Blob(['%PDF-1.4 test'], { type: 'application/pdf' }), 'secret-doc.pdf');
+    const upRes = await api(`/api/cases/${caseId}/attachments`, {
+      method: 'POST',
+      token: tokens.nurse1,
+      formData: form,
+    });
+    assert.equal(upRes.status, 201);
+    const attId = upRes.json.attachment.id;
+
+    // doctor2 (not assigned) must get 403 on view, upload, and download
+    const doc2View = await api(`/api/cases/${caseId}`, { token: tokens.doctor2 });
+    assert.equal(doc2View.status, 403);
+
+    const doc2UploadForm = new FormData();
+    doc2UploadForm.append(
+      'file',
+      new Blob(['%PDF-1.4 rogue'], { type: 'application/pdf' }),
+      'rogue.pdf'
+    );
+    const doc2Upload = await api(`/api/cases/${caseId}/attachments`, {
+      method: 'POST',
+      token: tokens.doctor2,
+      formData: doc2UploadForm,
+    });
+    assert.equal(doc2Upload.status, 403);
+
+    const doc2Download = await fetch(`${baseUrl}/api/cases/${caseId}/attachments/${attId}`, {
+      headers: { Authorization: `Bearer ${tokens.doctor2}` },
+    });
+    assert.equal(doc2Download.status, 403);
+
+    // Unauthenticated download must get 401
+    const unauthDownload = await fetch(`${baseUrl}/api/cases/${caseId}/attachments/${attId}`);
+    assert.equal(unauthDownload.status, 401);
+
+    // Assigned doctor1 CAN view and download (200)
+    const doc1View = await api(`/api/cases/${caseId}`, { token: tokens.doctor1 });
+    assert.equal(doc1View.status, 200);
+    const doc1Download = await fetch(`${baseUrl}/api/cases/${caseId}/attachments/${attId}`, {
+      headers: { Authorization: `Bearer ${tokens.doctor1}` },
+    });
+    assert.equal(doc1Download.status, 200);
+    assert.equal(await doc1Download.text(), '%PDF-1.4 test');
+  });
+
+  test('Settings masks line_channel_access_token, preserves secret on masked resubmit, and blocks SSRF webhook URLs', async () => {
+    // Save real secret token & valid HTTPS webhook
+    const saveRes = await api('/api/settings', {
+      method: 'PUT',
+      token: tokens.nurse1,
+      body: {
+        line_channel_access_token: 'super-secret-line-token-9876',
+        webhook_url: 'https://hooks.example.com/notify',
+      },
+    });
+    assert.equal(saveRes.status, 200);
+    assert.equal(saveRes.json.settings.line_channel_access_token, '••••••••9876');
+    assert.equal(saveRes.json.settings.line_channel_access_token_set, true);
+
+    // Resubmitting masked token preserves original secret in DB
+    const resubmitRes = await api('/api/settings', {
+      method: 'PUT',
+      token: tokens.nurse1,
+      body: {
+        line_channel_access_token: '••••••••9876',
+        sla_normal_hours: 72,
+      },
+    });
+    assert.equal(resubmitRes.status, 200);
+    assert.equal(resubmitRes.json.settings.line_channel_access_token, '••••••••9876');
+    const rawRow = await db.get<{ value: string }>(
+      "SELECT value FROM app_settings WHERE key = 'line_channel_access_token'"
+    );
+    assert.equal(rawRow?.value, 'super-secret-line-token-9876');
+
+    // SSRF URLs must be rejected with 400
+    for (const badUrl of [
+      'http://127.0.0.1:3001/api/health',
+      'http://localhost/internal',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://192.168.1.1/admin',
+      'javascript:alert(1)',
+    ]) {
+      const ssrfRes = await api('/api/settings', {
+        method: 'PUT',
+        token: tokens.nurse1,
+        body: { webhook_url: badUrl },
+      });
+      assert.equal(ssrfRes.status, 400, `Expected 400 for SSRF URL: ${badUrl}`);
+    }
+  });
+
+  test('HTTP security headers are set on responses and /api/cron/sla fails closed in production without CRON_SECRET', async () => {
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+    assert.equal(healthRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.match(healthRes.headers.get('permissions-policy') || '', /camera=\(self\)/);
+
+    const prevEnv = process.env.NODE_ENV;
+    const prevCron = process.env.CRON_SECRET;
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.CRON_SECRET;
+      const cronRes = await fetch(`${baseUrl}/api/cron/sla`);
+      assert.equal(cronRes.status, 503);
+    } finally {
+      if (prevEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevEnv;
+      if (prevCron === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = prevCron;
+    }
   });
 });

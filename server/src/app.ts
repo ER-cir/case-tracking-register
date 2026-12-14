@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { SERVER_ROOT, UPLOADS_DIR, ensureInitialized, isPostgres } from './db/database.js';
-import { getJwtSecret } from './middleware/auth.js';
+import { getJwtSecret, isProductionEnv } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
 import casesRoutes from './routes/cases.js';
 import trackRoutes from './routes/track.js';
@@ -23,6 +23,16 @@ export function createApp(): express.Express {
   getJwtSecret();
 
   const app = express();
+  app.disable('x-powered-by');
+
+  // Security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    next();
+  });
 
   const allowedOriginsRaw = process.env.ALLOWED_ORIGINS?.trim() || '';
   const allowedOrigins = allowedOriginsRaw
@@ -55,11 +65,10 @@ export function createApp(): express.Express {
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true }));
 
-  // Serve locally uploaded attachments (when not running on Vercel read-only FS)
+  // Ensure local uploads directory exists (files are served only via authenticated /api/cases/:id/attachments/:attId)
   if (!process.env.VERCEL) {
     try {
       fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-      app.use('/uploads', express.static(UPLOADS_DIR));
     } catch {
       // ignore read-only FS
     }
@@ -79,6 +88,10 @@ export function createApp(): express.Express {
     '/api/cron/sla',
     asyncHandler(async (req, res) => {
       const cronSecret = process.env.CRON_SECRET?.trim();
+      if (!cronSecret && isProductionEnv()) {
+        res.status(503).json({ error: 'CRON_SECRET is not configured in production' });
+        return;
+      }
       if (cronSecret) {
         const authHeader = req.headers.authorization;
         if (authHeader !== `Bearer ${cronSecret}`) {

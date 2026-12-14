@@ -1,4 +1,4 @@
-# AGENTS.md — Case Tracking Register (信息系统ติดตามใบคดี)
+# AGENTS.md — Case Tracking Register (ระบบติดตามใบคดี)
 
 ระบบติดตามสถานะใบคดี medico-legal ของ รพ.เจาะไอร้อง — React PWA + Express + Postgres (Neon) บน Vercel
 
@@ -30,7 +30,7 @@
 - ห้าม commit ไฟล์ `.env*`, `pass.txt`, `server/uploads/*`
 
 ## สถานะล่าสุด (HEAD)
-`6c711ad feat: add Audit Log shortcut button on top bar for ADMIN` (รวม password change UI + admin audit log viewer + security hardening)
-สถานะ: เทสต์ 34/34 ผ่าน, build ผ่าน
-audit log เขียนผ่าน `logAuditAction()` ใน `middleware/auth.ts` — signature เป็น object เดียว ห้ามเพิ่มตัวซ้ำ
-ถัดไปที่ยังค้าง: ตรวจ deploy จริงบน Neon/Vercel ว่า schema `audit_log` ถูกสร้าง, ทดสอบเปลี่ยนรหัสผ่าน + audit trail บน production
+รวม Phase 4 + Security Hardening ครบวงจร:
+- สิทธิ์ `audit.view` (เปิดให้ NURSE & ADMIN ปรับได้ใน Permission Matrix), Case Audit Trail, CSV Export (UTF-8 BOM + กัน Formula Injection), PWA Code Splitting (`index-*.js` ~38 kB), `multer` 2.x, Serverless Login Throttle, `verify:prod`
+- Security Hardening: ป้องกัน Privilege Escalation (`ADMIN`), ป้องกัน IDOR ใบคดีและไฟล์แนบ, Authenticated Attachment Download, แก้ Vercel Blob env (`BLOB_READ_WRITE_TOKEN`), Mask `line_channel_access_token`, SSRF Guard บน Webhook, HTTP Security Headers, Password >= 6 ตัวอักษร, Fail-closed `/api/cron/sla`
+- `logAuditAction()` ใน `middleware/auth.ts` — signature เป็น object เดียวและ non-fatal ห้ามเพิ่มตัวซ้ำ

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, buildApiUrl } from '../api/client';
+import { api, buildApiUrl, getStoredToken } from '../api/client';
 import { CaseTimeline } from '../components/CaseTimeline';
 import { ExpediteCaseModal } from '../components/ExpediteCaseModal';
 import { QrReceiptModal } from '../components/QrReceiptModal';
@@ -28,33 +28,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import type { CaseAttachment, CaseItem, CaseStatus, TimelineEntry, User } from '../types';
 import { formatThaiDate, formatThaiDateTime, getSlaLabel } from '../utils/status';
-
-function resolveAttachmentUrl(att: CaseAttachment): string {
-  const candidate = (att.url || att.file_path || '').trim();
-  if (candidate) {
-    if (/^https?:\/\//i.test(candidate)) {
-      return candidate;
-    }
-    if (candidate.startsWith('/')) {
-      return buildApiUrl(candidate);
-    }
-    if (candidate.startsWith('uploads/')) {
-      return buildApiUrl(`/${candidate}`);
-    }
-    return buildApiUrl(`/uploads/${candidate}`);
-  }
-  const fallbackName = (att.file_name || att.filename || '').trim();
-  if (/^https?:\/\//i.test(fallbackName)) {
-    return fallbackName;
-  }
-  if (fallbackName.startsWith('/uploads/')) {
-    return buildApiUrl(fallbackName);
-  }
-  if (fallbackName.startsWith('uploads/')) {
-    return buildApiUrl(`/${fallbackName}`);
-  }
-  return buildApiUrl(`/uploads/${fallbackName.replace(/^\/+/, '')}`);
-}
 
 export function CaseDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -154,6 +127,41 @@ export function CaseDetailPage() {
       setActionError(err instanceof Error ? err.message : 'ไม่สามารถเปลี่ยนสถานะได้');
     } finally {
       setActionBusy(false);
+    }
+  };
+
+  const [openingAttachmentId, setOpeningAttachmentId] = useState<number | null>(null);
+
+  const handleOpenAttachment = async (att: CaseAttachment) => {
+    if (!caseItem) return;
+    setOpeningAttachmentId(att.id);
+    setActionError(null);
+    try {
+      const token = getStoredToken();
+      const res = await fetch(
+        buildApiUrl(`/api/cases/${caseItem.id}/attachments/${att.id}`),
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
+      );
+      if (!res.ok) {
+        let msg = 'ไม่สามารถเปิดไฟล์แนบได้';
+        try {
+          const body = await res.json();
+          if (body?.error) msg = body.error;
+        } catch {
+          // ignore
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'ไม่สามารถเปิดไฟล์แนบได้');
+    } finally {
+      setOpeningAttachmentId(null);
     }
   };
 
@@ -418,14 +426,14 @@ export function CaseDetailPage() {
               <div className="mt-4 space-y-2">
                 {attachments.map((att) => {
                   const displayName = att.original_name || att.file_name || att.filename || `ไฟล์ #${att.id}`;
-                  const href = resolveAttachmentUrl(att);
+                  const isOpening = openingAttachmentId === att.id;
                   return (
-                    <a
+                    <button
                       key={att.id}
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm transition hover:border-teal-300 hover:bg-teal-50/40"
+                      type="button"
+                      disabled={isOpening}
+                      onClick={() => handleOpenAttachment(att)}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-left text-sm transition hover:border-teal-300 hover:bg-teal-50/40 disabled:opacity-60"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <FileText className="h-4 w-4 shrink-0 text-teal-700" />
@@ -438,7 +446,7 @@ export function CaseDetailPage() {
                         </div>
                       </div>
                       <Download className="h-4 w-4 shrink-0 text-slate-400" />
-                    </a>
+                    </button>
                   );
                 })}
               </div>

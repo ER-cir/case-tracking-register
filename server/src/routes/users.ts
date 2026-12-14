@@ -132,14 +132,21 @@ router.post(
       return;
     }
 
-    if (password.length < 4) {
-      res.status(400).json({ error: 'รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร' });
+    if (password.length < 6) {
+      res.status(400).json({ error: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' });
       return;
     }
 
     if (!(VALID_ROLES as readonly string[]).includes(role)) {
       res.status(400).json({
         error: 'บทบาทไม่ถูกต้อง (ต้องเป็น POLICE, NURSE, DOCTOR หรือ ADMIN)',
+      });
+      return;
+    }
+
+    if (role === 'ADMIN' && req.user!.role !== 'ADMIN') {
+      res.status(403).json({
+        error: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถสร้างบัญชีผู้ดูแลระบบได้',
       });
       return;
     }
@@ -211,6 +218,13 @@ router.patch(
       return;
     }
 
+    if (existing.role === 'ADMIN' && req.user!.role !== 'ADMIN') {
+      res.status(403).json({
+        error: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถแก้ไขบัญชีผู้ดูแลระบบได้',
+      });
+      return;
+    }
+
     const body = req.body ?? {};
     const nextFullName =
       body.full_name !== undefined ? String(body.full_name).trim() : existing.full_name;
@@ -230,6 +244,12 @@ router.patch(
         return;
       }
       nextRole = rawRole as UserRole;
+      if (nextRole === 'ADMIN' && req.user!.role !== 'ADMIN') {
+        res.status(403).json({
+          error: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถกำหนดบทบาทเป็นผู้ดูแลระบบได้',
+        });
+        return;
+      }
     }
 
     const rawDept =
@@ -243,8 +263,8 @@ router.patch(
 
     let nextPasswordHash = existing.password_hash;
     if (typeof body.password === 'string' && body.password.trim().length > 0) {
-      if (body.password.length < 4) {
-        res.status(400).json({ error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร' });
+      if (body.password.length < 6) {
+        res.status(400).json({ error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร' });
         return;
       }
       nextPasswordHash = bcrypt.hashSync(body.password, 10);
@@ -312,13 +332,20 @@ router.delete(
       return;
     }
 
-    const existing = await db.get<{ id: number; username: string }>(
-      'SELECT id, username FROM users WHERE id = ?',
+    const existing = await db.get<{ id: number; username: string; role: UserRole }>(
+      'SELECT id, username, role FROM users WHERE id = ?',
       userId
     );
 
     if (!existing) {
       res.status(404).json({ error: 'ไม่พบข้อมูลผู้ใช้งาน' });
+      return;
+    }
+
+    if (existing.role === 'ADMIN' && req.user!.role !== 'ADMIN') {
+      res.status(403).json({
+        error: 'เฉพาะผู้ดูแลระบบ (ADMIN) เท่านั้นที่สามารถลบบัญชีผู้ดูแลระบบได้',
+      });
       return;
     }
 
