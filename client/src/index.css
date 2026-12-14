@@ -20,6 +20,9 @@
 }
 
 @media print {
+  @page {
+    margin: 10mm;
+  }
   .no-print {
     display: none !important;
   }
@@ -27,6 +30,34 @@
     display: block !important;
   }
   body {
-    background: white !important;
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  /* When QR Receipt Modal is open, print ONLY the receipt card on 1 clean sheet */
+  body.has-print-receipt #root {
+    display: none !important;
+  }
+  .print-receipt-overlay {
+    position: static !important;
+    inset: auto !important;
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: auto !important;
+  }
+  .print-receipt-card {
+    width: 100% !important;
+    max-width: 105mm !important;
+    margin: 0 auto !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

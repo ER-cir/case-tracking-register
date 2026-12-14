@@ -1,6 +1,7 @@
 import { Check, Copy, ExternalLink, Printer, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { CaseItem } from '../types';
 import { formatThaiDateTime } from '../utils/status';
@@ -17,6 +18,13 @@ export function QrReceiptModal({
   const trackPath = `/track/${encodeURIComponent(caseItem.tracking_code)}`;
   const fullUrl = `${window.location.origin}${trackPath}`;
 
+  useEffect(() => {
+    document.body.classList.add('has-print-receipt');
+    return () => {
+      document.body.classList.remove('has-print-receipt');
+    };
+  }, []);
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(fullUrl);
@@ -31,14 +39,14 @@ export function QrReceiptModal({
     window.print();
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      className="print-receipt-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="ใบรับฝากใบคดีและ QR Code ติดตามสถานะ"
     >
-      <div className="relative w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div className="print-receipt-card relative w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between bg-teal-700 px-5 py-4 text-white no-print">
           <div>
@@ -151,6 +159,7 @@ export function QrReceiptModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
