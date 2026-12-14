@@ -14,6 +14,7 @@ import usersRoutes from './routes/users.js';
 import permissionsRoutes from './routes/permissions.js';
 import auditLogsRoutes from './routes/auditLogs.js';
 import { checkSlaOverdue } from './services/slaService.js';
+import { getStorageProviderName } from './services/storageService.js';
 import { asyncHandler } from './utils/asyncHandler.js';
 
 export { ensureInitialized };
@@ -79,6 +80,7 @@ export function createApp(): express.Express {
     res.json({
       ok: true,
       database: isPostgres() ? 'postgres' : 'sqlite',
+      storage: getStorageProviderName(),
       time: new Date().toISOString(),
     });
   });

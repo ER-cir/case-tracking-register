@@ -12,6 +12,12 @@ import {
   resetLoginThrottle,
 } from '../middleware/auth.js';
 import { checkSlaAlerts, stopSlaChecker } from '../services/slaService.js';
+import {
+  getStorageProviderName,
+  readStoredFile,
+  resetGoogleTokenCache,
+  saveUploadedFile,
+} from '../services/storageService.js';
 
 let server: Server;
 let baseUrl: string;
@@ -1361,6 +1367,93 @@ describe('Security & Governance Controls', () => {
       else process.env.NODE_ENV = prevEnv;
       if (prevCron === undefined) delete process.env.CRON_SECRET;
       else process.env.CRON_SECRET = prevCron;
+    }
+  });
+
+  test('Google Drive OAuth2 storage uploads multipart, returns gdrive:// URL, and reads private bytes back', async () => {
+    const prevFolder = process.env.GOOGLE_DRIVE_FOLDER_ID;
+    const prevClientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const prevClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    const prevRefresh = process.env.GOOGLE_OAUTH_REFRESH_TOKEN;
+    const origFetch = globalThis.fetch;
+
+    try {
+      process.env.GOOGLE_DRIVE_FOLDER_ID = 'folder_choairong_123';
+      process.env.GOOGLE_OAUTH_CLIENT_ID = 'client_id_test';
+      process.env.GOOGLE_OAUTH_CLIENT_SECRET = 'client_secret_test';
+      process.env.GOOGLE_OAUTH_REFRESH_TOKEN = 'refresh_token_test';
+      resetGoogleTokenCache();
+
+      assert.equal(getStorageProviderName(), 'google-drive');
+
+      const seenUrls: string[] = [];
+      let uploadedAuth = '';
+      let uploadedBodyStr = '';
+
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        seenUrls.push(url);
+
+        if (url === 'https://oauth2.googleapis.com/token') {
+          return new Response(JSON.stringify({ access_token: 'mock_access_tok', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+          const headers = (init?.headers || {}) as Record<string, string>;
+          uploadedAuth = headers.Authorization || '';
+          uploadedBodyStr = Buffer.isBuffer(init?.body) ? init.body.toString('utf8') : String(init?.body || '');
+          return new Response(JSON.stringify({ id: 'gdrive_file_999', name: 'case-42_scan.pdf' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://www.googleapis.com/drive/v3/files/gdrive_file_999?alt=media') {
+          return new Response(Buffer.from('%PDF-1.7-GDRIVE-PRIVATE'), {
+            status: 200,
+            headers: { 'Content-Type': 'application/pdf' },
+          });
+        }
+        return origFetch(input, init);
+      }) as typeof fetch;
+
+      const fakeFile = {
+        originalname: 'scan.pdf',
+        mimetype: 'application/pdf',
+        buffer: Buffer.from('%PDF-1.7-GDRIVE-PRIVATE'),
+        size: 23,
+      } as Express.Multer.File;
+
+      const saved = await saveUploadedFile(fakeFile, 42);
+      assert.equal(saved.url, 'gdrive://gdrive_file_999');
+      assert.equal(uploadedAuth, 'Bearer mock_access_tok');
+      assert.ok(uploadedBodyStr.includes('"folder_choairong_123"'));
+      assert.ok(uploadedBodyStr.includes('case-42_scan.pdf'));
+
+      const readBack = await readStoredFile({
+        filename: saved.filename,
+        url: saved.url,
+        mime_type: 'application/pdf',
+      });
+      assert.equal(readBack.contentType, 'application/pdf');
+      assert.equal(readBack.buffer.toString('utf8'), '%PDF-1.7-GDRIVE-PRIVATE');
+      // Token should have been cached so oauth2 token endpoint was only called once
+      assert.equal(
+        seenUrls.filter((u) => u === 'https://oauth2.googleapis.com/token').length,
+        1
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+      resetGoogleTokenCache();
+      if (prevFolder === undefined) delete process.env.GOOGLE_DRIVE_FOLDER_ID;
+      else process.env.GOOGLE_DRIVE_FOLDER_ID = prevFolder;
+      if (prevClientId === undefined) delete process.env.GOOGLE_OAUTH_CLIENT_ID;
+      else process.env.GOOGLE_OAUTH_CLIENT_ID = prevClientId;
+      if (prevClientSecret === undefined) delete process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+      else process.env.GOOGLE_OAUTH_CLIENT_SECRET = prevClientSecret;
+      if (prevRefresh === undefined) delete process.env.GOOGLE_OAUTH_REFRESH_TOKEN;
+      else process.env.GOOGLE_OAUTH_REFRESH_TOKEN = prevRefresh;
     }
   });
 });
