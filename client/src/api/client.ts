@@ -239,6 +239,48 @@ export const api = {
     };
   },
 
+  exportCasesCsv: async (params?: {
+    status?: string;
+    priority?: string;
+    search?: string;
+    doctor_id?: string | number;
+  }): Promise<{ filename: string }> => {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.priority && params.priority !== 'ALL') qs.set('priority', params.priority);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.doctor_id) qs.set('doctor_id', String(params.doctor_id));
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    const token = getStoredToken();
+    const res = await fetch(buildApiUrl(`/api/cases/export${query}`), {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      let msg = `ส่งออกรายงานไม่สำเร็จ (${res.status})`;
+      try {
+        const errBody = await res.json();
+        if (errBody?.error) msg = errBody.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match?.[1] || `case-register-${new Date().toISOString().slice(0, 10)}.csv`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    return { filename };
+  },
+
   // Notifications
   getNotifications: () =>
     request<{ notifications: NotificationItem[]; unread_count: number }>('/api/notifications'),

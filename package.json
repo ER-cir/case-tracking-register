@@ -12,6 +12,7 @@
     "build:client": "npm run build --prefix client",
     "test": "npm test --prefix server",
     "start": "npm start --prefix server",
-    "generate:vapid": "npm run generate:vapid --prefix server"
+    "generate:vapid": "npm run generate:vapid --prefix server",
+    "verify:prod": "node server/scripts/verify-prod.mjs"
   }
 }

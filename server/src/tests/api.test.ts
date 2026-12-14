@@ -5,7 +5,11 @@ import type { AddressInfo } from 'node:net';
 import { initDatabase, closeDatabase, db } from '../db/database.js';
 import { seedDatabase } from '../db/seed.js';
 import { createApp } from '../app.js';
-import { getJwtSecret, resetLoginThrottle } from '../middleware/auth.js';
+import {
+  clearInMemoryLoginThrottle,
+  getJwtSecret,
+  resetLoginThrottle,
+} from '../middleware/auth.js';
 import { checkSlaAlerts, stopSlaChecker } from '../services/slaService.js';
 
 let server: Server;
@@ -1088,5 +1092,81 @@ describe('Security & Governance Controls', () => {
     for (const entry of filtered.json.logs) {
       assert.equal(entry.action, 'PASSWORD_CHANGED');
     }
+  });
+
+  test('Persistent login throttle survives in-memory Map reset (serverless cold start)', async () => {
+    resetLoginThrottle();
+    const targetUser = 'serverless_throttle_user';
+    try {
+      for (let i = 0; i < 10; i++) {
+        const res = await api('/api/auth/login', {
+          method: 'POST',
+          body: { username: targetUser, password: 'wrong-password' },
+        });
+        assert.equal(res.status, 401);
+      }
+      // Simulate cold start wiping in-memory throttle Map
+      clearInMemoryLoginThrottle();
+
+      const throttled = await api('/api/auth/login', {
+        method: 'POST',
+        body: { username: targetUser, password: 'wrong-password' },
+      });
+      assert.equal(throttled.status, 429);
+    } finally {
+      resetLoginThrottle();
+    }
+  });
+
+  test('GET /api/cases/export enforces RBAC, returns UTF-8 BOM CSV, prevents formula injection, and writes CASE_EXPORT audit log', async () => {
+    // POLICE (no case.view_all) gets 403
+    const denied = await fetch(`${baseUrl}/api/cases/export`, {
+      headers: { Authorization: `Bearer ${tokens.police1}` },
+    });
+    assert.equal(denied.status, 403);
+
+    // Create a case with a formula-like patient name to verify CSV injection neutralization
+    const created = await api('/api/cases', {
+      method: 'POST',
+      token: tokens.nurse1,
+      body: {
+        police_doc_no: 'ตช 0099/CSV',
+        police_station: 'สภ.เจาะไอร้อง',
+        officer_name: 'ร.ต.อ. ส่งออก',
+        patient_name: '=CMD|calc',
+        priority: 'NORMAL',
+      },
+    });
+    assert.equal(created.status, 201);
+    const createdCode = created.json.case.tracking_code;
+
+    const exportRes = await fetch(
+      `${baseUrl}/api/cases/export?search=${encodeURIComponent(createdCode)}`,
+      { headers: { Authorization: `Bearer ${tokens.nurse1}` } }
+    );
+    assert.equal(exportRes.status, 200);
+    assert.match(exportRes.headers.get('content-type') || '', /text\/csv/i);
+    assert.match(exportRes.headers.get('content-disposition') || '', /case-register-\d{4}-\d{2}-\d{2}\.csv/);
+
+    const rawBytes = new Uint8Array(await exportRes.arrayBuffer());
+    assert.equal(rawBytes[0], 0xef, 'CSV should begin with UTF-8 BOM byte 0xEF');
+    assert.equal(rawBytes[1], 0xbb, 'CSV should begin with UTF-8 BOM byte 0xBB');
+    assert.equal(rawBytes[2], 0xbf, 'CSV should begin with UTF-8 BOM byte 0xBF');
+    const csvText = Buffer.from(rawBytes).toString('utf8');
+    assert.ok(csvText.includes('รหัสติดตาม,เลขหนังสือนำส่ง,สน./สภ.'));
+    assert.ok(csvText.includes(createdCode));
+    assert.ok(csvText.includes("'=CMD|calc"), 'Formula cell must be neutralized with leading quote');
+
+    // Verify CASE_CREATE and CASE_EXPORT exist in audit_log
+    const adminLogin = await api('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin_audit_test', password: 'adminpassword' },
+    });
+    const adminToken = adminLogin.json.token;
+
+    const auditRes = await api('/api/audit-logs?limit=50', { token: adminToken });
+    assert.equal(auditRes.status, 200);
+    assert.ok(auditRes.json.actions.includes('CASE_CREATE'), 'audit_log should include CASE_CREATE');
+    assert.ok(auditRes.json.actions.includes('CASE_EXPORT'), 'audit_log should include CASE_EXPORT');
   });
 });

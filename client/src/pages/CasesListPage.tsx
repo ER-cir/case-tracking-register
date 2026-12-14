@@ -1,4 +1,4 @@
-import { ArrowRight, FilePlus2, Filter, Search, Siren } from 'lucide-react';
+import { ArrowRight, Download, FilePlus2, Filter, Search, Siren } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -37,6 +37,8 @@ export function CasesListPage() {
   const [priority, setPriority] = useState<string>(searchParams.get('priority') || 'ALL');
   const [cases, setCases] = useState<CaseItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -76,6 +78,19 @@ export function CasesListPage() {
   };
 
   const canCreate = hasPermission('case.create');
+  const canExport = hasPermission('case.view_all');
+
+  const handleExportCsv = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      await api.exportCasesCsv({ status, priority, search });
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'ไม่สามารถส่งออกไฟล์ CSV ได้');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -86,16 +101,35 @@ export function CasesListPage() {
             ค้นหาด้วยรหัสติดตาม เลขหนังสือตำรวจ ชื่อผู้ป่วย หรือสถานีตำรวจ ({cases.length} รายการ)
           </p>
         </div>
-        {canCreate && (
-          <Link
-            to="/cases/new"
-            className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800"
-          >
-            <FilePlus2 className="h-4 w-4" />
-            {user?.role === 'POLICE' ? 'ส่งใบคดีใหม่' : 'รับใบคดีใหม่'}
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canExport && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={exporting || loading}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" />
+              {exporting ? 'กำลังส่งออก...' : 'ส่งออก CSV (Excel)'}
+            </button>
+          )}
+          {canCreate && (
+            <Link
+              to="/cases/new"
+              className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800"
+            >
+              <FilePlus2 className="h-4 w-4" />
+              {user?.role === 'POLICE' ? 'ส่งใบคดีใหม่' : 'รับใบคดีใหม่'}
+            </Link>
+          )}
+        </div>
       </div>
+
+      {exportError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+          {exportError}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="grid gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-soft md:grid-cols-12">

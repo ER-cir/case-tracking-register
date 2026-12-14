@@ -16,6 +16,7 @@ interface LoginThrottleEntry {
 }
 
 const loginAttempts = new Map<string, LoginThrottleEntry>();
+let loginThrottleResetFloorIso: string | null = null;
 
 export function isProductionEnv(): boolean {
   return process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
@@ -32,7 +33,7 @@ export function getJwtSecret(): string {
   return DEV_FALLBACK_JWT_SECRET;
 }
 
-function getClientIp(req: Request): string {
+export function getClientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.trim()) {
     return forwarded.split(',')[0].trim();
@@ -44,15 +45,55 @@ function getThrottleKey(req: Request, username: string): string {
   return `${getClientIp(req)}::${username.trim().toLowerCase()}`;
 }
 
-export function isLoginThrottled(req: Request, username: string): boolean {
+export async function isLoginThrottled(req: Request, username: string): Promise<boolean> {
   const key = getThrottleKey(req, username);
   const entry = loginAttempts.get(key);
-  if (!entry) return false;
-  if (Date.now() - entry.windowStart > LOGIN_THROTTLE_WINDOW_MS) {
-    loginAttempts.delete(key);
-    return false;
+  if (entry) {
+    if (Date.now() - entry.windowStart > LOGIN_THROTTLE_WINDOW_MS) {
+      loginAttempts.delete(key);
+    } else if (entry.count >= LOGIN_THROTTLE_MAX_ATTEMPTS) {
+      return true;
+    }
   }
-  return entry.count >= LOGIN_THROTTLE_MAX_ATTEMPTS;
+
+  // Persistent serverless-safe check backed by audit_log (survives cold starts across instances)
+  try {
+    const normalized = username.trim().toLowerCase();
+    const windowCutoff = new Date(Date.now() - LOGIN_THROTTLE_WINDOW_MS).toISOString();
+    const effectiveCutoff =
+      loginThrottleResetFloorIso && loginThrottleResetFloorIso > windowCutoff
+        ? loginThrottleResetFloorIso
+        : windowCutoff;
+
+    const lastSuccess = await db.get<{ created_at: string }>(
+      `SELECT created_at FROM audit_log
+       WHERE LOWER(username) = ? AND action = 'LOGIN_SUCCESS' AND created_at >= ?
+       ORDER BY created_at DESC LIMIT 1`,
+      normalized,
+      effectiveCutoff
+    );
+
+    const sinceIso =
+      lastSuccess?.created_at && lastSuccess.created_at > effectiveCutoff
+        ? lastSuccess.created_at
+        : effectiveCutoff;
+
+    const failedRow = await db.get<{ cnt: number | string }>(
+      `SELECT COUNT(*) AS cnt FROM audit_log
+       WHERE LOWER(username) = ? AND action = 'LOGIN_FAILED' AND created_at > ?`,
+      normalized,
+      sinceIso
+    );
+
+    const failedCount = Number(failedRow?.cnt ?? 0);
+    if (failedCount >= LOGIN_THROTTLE_MAX_ATTEMPTS) {
+      return true;
+    }
+  } catch (err) {
+    console.error('[auth] DB login throttle check failed (falling back to memory):', err);
+  }
+
+  return false;
 }
 
 export function recordFailedLogin(req: Request, username: string): void {
@@ -72,6 +113,11 @@ export function clearFailedLogin(req: Request, username: string): void {
 
 export function resetLoginThrottle(): void {
   loginAttempts.clear();
+  loginThrottleResetFloorIso = new Date().toISOString();
+}
+
+export function clearInMemoryLoginThrottle(): void {
+  loginAttempts.clear();
 }
 
 export async function logAuditAction(params: {
@@ -82,18 +128,22 @@ export async function logAuditAction(params: {
   targetId?: string | number | null;
   details?: string;
 }): Promise<void> {
-  const nowIso = new Date().toISOString();
-  await db.run(
-    `INSERT INTO audit_log (user_id, username, action, target_type, target_id, details, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    params.userId ?? null,
-    params.username ?? '',
-    params.action,
-    params.targetType ?? '',
-    params.targetId != null ? String(params.targetId) : '',
-    params.details ?? '',
-    nowIso
-  );
+  try {
+    const nowIso = new Date().toISOString();
+    await db.run(
+      `INSERT INTO audit_log (user_id, username, action, target_type, target_id, details, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      params.userId ?? null,
+      params.username ?? '',
+      params.action,
+      params.targetType ?? '',
+      params.targetId != null ? String(params.targetId) : '',
+      params.details ?? '',
+      nowIso
+    );
+  } catch (err) {
+    console.error('[audit] Failed to write audit_log (non-fatal):', err);
+  }
 }
 
 export interface JwtPayload {

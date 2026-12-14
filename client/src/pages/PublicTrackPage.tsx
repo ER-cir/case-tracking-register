@@ -10,12 +10,15 @@ import {
   Stethoscope,
   UserCheck,
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { CaseTimeline } from '../components/CaseTimeline';
-import { QrScannerModal } from '../components/QrScannerModal';
 import { PriorityBadge, StatusBadge } from '../components/StatusBadge';
+
+const QrScannerModal = lazy(() =>
+  import('../components/QrScannerModal').then((m) => ({ default: m.QrScannerModal }))
+);
 import type { PublicTrackData } from '../types';
 import {
   formatThaiDateTime,
@@ -346,10 +349,18 @@ export function PublicTrackPage() {
         )}
       </div>
       {showScanner && (
-        <QrScannerModal
-          onClose={() => setShowScanner(false)}
-          onDecoded={handleQrDecoded}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 text-sm text-white backdrop-blur-xs">
+              กำลังเปิดกล้องสแกน QR Code...
+            </div>
+          }
+        >
+          <QrScannerModal
+            onClose={() => setShowScanner(false)}
+            onDecoded={handleQrDecoded}
+          />
+        </Suspense>
       )}
     </div>
   );

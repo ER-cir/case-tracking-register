@@ -1,16 +1,19 @@
-# คู่มือการ Deploy ระบบติดตามสถานะใบคดีขึ้น Production (Supabase + Vercel)
+# คู่มือการ Deploy ระบบติดตามสถานะใบคดีขึ้น Production (Neon/Supabase Postgres + Vercel)
 
-เอกสารนี้อธิบายขั้นตอนการนำระบบ **Case Tracking Register PWA** ขึ้นใช้งานจริงบน **Supabase (PostgreSQL + Storage)** และ **Vercel (Serverless API + Static PWA)** โดยยังคงรองรับการพัฒนาและทดสอบแบบ Local SQLite ในเครื่องได้ตามปกติ
+เอกสารนี้อธิบายขั้นตอนการนำระบบ **Case Tracking Register PWA** ขึ้นใช้งานจริงบน **Vercel (Serverless API + Static PWA + Vercel Blob)** ร่วมกับ **PostgreSQL (Neon Postgres หรือ Supabase Postgres)** โดยยังคงรองรับการพัฒนาและทดสอบแบบ Local SQLite ในเครื่องได้ตามปกติ
+
+> **Production ปัจจุบัน**: `https://case-tracking-register.vercel.app` ใช้ **Neon Postgres** (`DATABASE_URL`) และ **Vercel Blob** (`BLOB_READ_WRITE_TOKEN`) เป็นหลัก (ยังรองรับ Supabase Postgres + Storage เป็นทางเลือกได้เช่นเดิม)
 
 ---
 
 ## ภาพรวมสถาปัตยกรรม Production
 
-- **Frontend (Static PWA)**: React + Vite + Tailwind CSS (`client/dist`) โฮสต์บน Vercel Edge CDN
-- **Backend API (Serverless)**: Express API ผ่าน `api/index.ts` รันบน Vercel Functions (`/api/*`)
-- **Database**: Supabase PostgreSQL (เชื่อมต่อผ่าน Transaction Pooler `DATABASE_URL`)
-- **File Storage**: Supabase Storage Bucket ชื่อ `case-attachments` (เก็บไฟล์ PDF/รูปภาพใบคดี)
+- **Frontend (Static PWA)**: React + Vite + Tailwind CSS (`client/dist` แบบ Code-split + Service Worker) โฮสต์บน Vercel Edge CDN
+- **Backend API (Serverless)**: Express API ผ่าน `api/index.ts` (Dynamic ESM import) รันบน Vercel Functions (`/api/*`)
+- **Database**: Neon Postgres หรือ Supabase PostgreSQL (เชื่อมต่อผ่าน Pooled `DATABASE_URL`; auto-migrate ครบ 9 ตารางรวม `audit_log`)
+- **File Storage**: Vercel Blob (`BLOB_READ_WRITE_TOKEN`) หรือ Supabase Storage (`case-attachments`)
 - **SLA Cron Job**: Vercel Cron เรียก `GET /api/cron/sla` วันละ 1 ครั้ง เวลา 08:00 น. (UTC `0 1 * * *` — รองรับแผนฟรี Vercel Hobby)
+- **ตรวจสอบหลัง Deploy**: รัน `npm run verify:prod` (เพิ่ม `PROD_ADMIN_USERNAME` + `PROD_ADMIN_PASSWORD` เพื่อตรวจตาราง `audit_log` บน Production)
 
 ---
 

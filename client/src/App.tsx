@@ -1,19 +1,48 @@
 import { ShieldAlert } from 'lucide-react';
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { NotificationProvider } from './contexts/NotificationContext';
-import { AuditLogsPage } from './pages/AuditLogsPage';
-import { CaseDetailPage } from './pages/CaseDetailPage';
-import { CasesListPage } from './pages/CasesListPage';
-import { CreateCasePage } from './pages/CreateCasePage';
-import { DashboardPage } from './pages/DashboardPage';
-import { DutyRosterPage } from './pages/DutyRosterPage';
-import { LoginPage } from './pages/LoginPage';
-import { PublicTrackPage } from './pages/PublicTrackPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { UsersPage } from './pages/UsersPage';
+
+const AuditLogsPage = lazy(() =>
+  import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
+);
+const CaseDetailPage = lazy(() =>
+  import('./pages/CaseDetailPage').then((m) => ({ default: m.CaseDetailPage }))
+);
+const CasesListPage = lazy(() =>
+  import('./pages/CasesListPage').then((m) => ({ default: m.CasesListPage }))
+);
+const CreateCasePage = lazy(() =>
+  import('./pages/CreateCasePage').then((m) => ({ default: m.CreateCasePage }))
+);
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const DutyRosterPage = lazy(() =>
+  import('./pages/DutyRosterPage').then((m) => ({ default: m.DutyRosterPage }))
+);
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const PublicTrackPage = lazy(() =>
+  import('./pages/PublicTrackPage').then((m) => ({ default: m.PublicTrackPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const UsersPage = lazy(() =>
+  import('./pages/UsersPage').then((m) => ({ default: m.UsersPage }))
+);
+
+function PageLoader() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-500">
+      กำลังโหลดหน้าจอ...
+    </div>
+  );
+}
 
 function ProtectedRoute({
   children,
@@ -64,7 +93,8 @@ export function App() {
     <BrowserRouter>
       <AuthProvider>
         <NotificationProvider>
-          <Routes>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
             {/* Public Routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/track" element={<PublicTrackPage />} />
@@ -137,7 +167,8 @@ export function App() {
             />
 
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </NotificationProvider>
       </AuthProvider>
     </BrowserRouter>

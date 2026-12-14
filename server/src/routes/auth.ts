@@ -31,7 +31,7 @@ router.post(
 
     const normalizedUsername = String(username).trim();
 
-    if (isLoginThrottled(req, normalizedUsername)) {
+    if (await isLoginThrottled(req, normalizedUsername)) {
       res.status(429).json({
         error: 'พยายามเข้าสู่ระบบผิดพลาดเกินกำหนด กรุณารอ 10 นาทีแล้วลองใหม่อีกครั้ง',
       });
@@ -45,14 +45,14 @@ router.post(
 
     if (!user || !bcrypt.compareSync(String(password), user.password_hash)) {
       recordFailedLogin(req, normalizedUsername);
-      void logAuditAction({
+      await logAuditAction({
         userId: user?.id ?? null,
         username: normalizedUsername,
         action: 'LOGIN_FAILED',
         targetType: 'auth',
         targetId: normalizedUsername,
         details: 'เข้าสู่ระบบไม่สำเร็จ (ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง)',
-      }).catch(() => {});
+      });
       res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       return;
     }
@@ -62,14 +62,14 @@ router.post(
     const permissions = await getEffectivePermissionsForUser(user);
     const safeUser = toSafeUser(user, permissions);
     const token = signToken(safeUser);
-    void logAuditAction({
+    await logAuditAction({
       userId: user.id,
       username: user.username,
       action: 'LOGIN_SUCCESS',
       targetType: 'auth',
       targetId: user.id,
       details: `เข้าสู่ระบบสำเร็จ (${user.role})`,
-    }).catch(() => {});
+    });
     res.json({ token, user: safeUser });
   })
 );

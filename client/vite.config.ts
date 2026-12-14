@@ -49,6 +49,23 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('html5-qrcode')) return 'qr-scanner';
+            if (id.includes('qrcode.react')) return 'qr-render';
+            if (id.includes('lucide-react')) return 'lucide-icons';
+            if (id.includes('react-router') || id.includes('/react/') || id.includes('react-dom')) {
+              return 'react-vendor';
+            }
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

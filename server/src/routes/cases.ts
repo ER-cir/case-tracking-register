@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { db } from '../db/database.js';
-import { requireAuth } from '../middleware/auth.js';
+import { logAuditAction, requireAuth } from '../middleware/auth.js';
 import {
   getPermissionLabel,
   hasPermission,
@@ -629,8 +629,159 @@ router.post(
 
     broadcastSse('case_update', { caseId, tracking_code, status, action: 'created' });
 
+    await logAuditAction({
+      userId: user.id,
+      username: user.username,
+      action: 'CASE_CREATE',
+      targetType: 'case',
+      targetId: caseId,
+      details: `${tracking_code} (${police_station}, ความเร่งด่วน: ${priority}, สถานะ: ${status})`,
+    });
+
     const details = await getCaseDetails(caseId);
     res.status(201).json(details);
+  })
+);
+
+const PRIORITY_LABELS_TH: Record<CasePriority, string> = {
+  URGENT: 'ด่วนที่สุด',
+  HIGH: 'ด่วน',
+  NORMAL: 'ปกติ',
+};
+
+function escapeCsvCell(value: unknown): string {
+  const raw = value == null ? '' : String(value);
+  // Mitigate CSV Formula Injection (Excel/Calc)
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\r\n]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  }
+  return neutralized;
+}
+
+// GET /api/cases/export (CSV with UTF-8 BOM for Microsoft Excel Thai compatibility)
+router.get(
+  '/export',
+  requireAuth,
+  requirePermission('case.view_all'),
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const { status, priority, search, doctor_id } = req.query;
+
+    const conditions: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (typeof status === 'string' && status && status !== 'ALL') {
+      conditions.push('c.status = ?');
+      params.push(status);
+    }
+    if (typeof priority === 'string' && priority && priority !== 'ALL') {
+      conditions.push('c.priority = ?');
+      params.push(priority);
+    }
+    if (typeof doctor_id === 'string' && doctor_id) {
+      const docIdNum = Number(doctor_id);
+      if (!Number.isNaN(docIdNum)) {
+        conditions.push('c.assigned_doctor_id = ?');
+        params.push(docIdNum);
+      }
+    }
+    if (typeof search === 'string' && search.trim()) {
+      const q = `%${search.trim()}%`;
+      conditions.push(
+        '(c.tracking_code LIKE ? OR c.police_doc_no LIKE ? OR c.police_station LIKE ? OR c.patient_name LIKE ? OR c.patient_hn LIKE ? OR c.officer_name LIKE ? OR c.case_type LIKE ?)'
+      );
+      params.push(q, q, q, q, q, q, q);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rows = await db.all<
+      CaseRecord & {
+        created_by_name?: string | null;
+        received_by_name?: string | null;
+        assigned_doctor_name?: string | null;
+        assigned_doctor_department?: string | null;
+        attachment_count?: number | string;
+      }
+    >(
+      `${CASE_SELECT_SQL} ${whereClause}
+       ORDER BY
+         CASE c.priority WHEN 'URGENT' THEN 1 WHEN 'HIGH' THEN 2 ELSE 3 END,
+         c.updated_at DESC, c.id DESC`,
+      ...params
+    );
+
+    const cases = rows.map(enrichCase);
+
+    const headers = [
+      'รหัสติดตาม',
+      'เลขหนังสือนำส่ง',
+      'สน./สภ.',
+      'พนักงานสอบสวน',
+      'เบอร์ติดต่อตำรวจ',
+      'ชื่อผู้ป่วย/ผู้บาดเจ็บ',
+      'HN',
+      'ประเภทคดี',
+      'ความเร่งด่วน',
+      'สถานะปัจจุบัน',
+      'แพทย์ผู้รับผิดชอบ',
+      'กำหนดส่ง (SLA)',
+      'สถานะ SLA',
+      'จำนวนครั้งเร่งรัด',
+      'วันที่รับเรื่อง',
+      'วันที่ส่งมอบ',
+      'ผู้มารับเอกสาร',
+    ];
+
+    const csvLines = [headers.map(escapeCsvCell).join(',')];
+    for (const c of cases) {
+      const slaStatus =
+        c.status === 'DELIVERED'
+          ? 'ส่งมอบแล้ว'
+          : c.is_overdue
+            ? 'เกินกำหนด SLA'
+            : 'ปกติ';
+      csvLines.push(
+        [
+          c.tracking_code,
+          c.police_doc_no,
+          c.police_station,
+          c.officer_name,
+          c.officer_phone,
+          c.patient_name,
+          c.patient_hn,
+          c.case_type,
+          PRIORITY_LABELS_TH[c.priority] ?? c.priority,
+          STATUS_LABELS_TH[c.status] ?? c.status,
+          c.assigned_doctor_name ?? '-',
+          c.due_date ?? '-',
+          slaStatus,
+          c.expedite_count ?? 0,
+          c.created_at,
+          c.delivered_at ?? '-',
+          c.pickup_receiver_name || '-',
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    }
+
+    await logAuditAction({
+      userId: user.id,
+      username: user.username,
+      action: 'CASE_EXPORT',
+      targetType: 'case',
+      targetId: '',
+      details: `ส่งออกรายงานทะเบียนใบคดี CSV จำนวน ${cases.length} รายการ (status=${String(status || 'ALL')}, priority=${String(priority || 'ALL')})`,
+    });
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="case-register-${dateTag}.csv"`
+    );
+    res.send(`\uFEFF${csvLines.join('\r\n')}`);
   })
 );
 
@@ -900,6 +1051,15 @@ router.post(
       action: 'transitioned',
     });
 
+    await logAuditAction({
+      userId: user.id,
+      username: user.username,
+      action: 'CASE_TRANSITION',
+      targetType: 'case',
+      targetId: caseId,
+      details: `${existing.tracking_code}: ${fromStatus} -> ${targetStatus}${comment ? ` (${comment})` : ''}`,
+    });
+
     const details = await getCaseDetails(caseId);
     res.json(details);
   })
@@ -1020,6 +1180,15 @@ router.post(
       action: 'expedited',
     });
 
+    await logAuditAction({
+      userId: user.id,
+      username: user.username,
+      action: 'CASE_EXPEDITE',
+      targetType: 'case',
+      targetId: caseId,
+      details: `${existing.tracking_code} (ครั้งที่ ${nextExpediteCount}${upgradePriority ? ', ปรับเป็น URGENT' : ''}): ${reason}`,
+    });
+
     const details = await getCaseDetails(caseId);
     res.json(details);
   })
@@ -1075,6 +1244,15 @@ router.post(
       'SELECT * FROM case_attachments WHERE id = ?',
       Number(result.lastInsertRowid)
     );
+
+    await logAuditAction({
+      userId: user.id,
+      username: user.username,
+      action: 'CASE_ATTACHMENT_UPLOAD',
+      targetType: 'case',
+      targetId: caseId,
+      details: `แนบไฟล์ ${fixOriginalName(uploadedFile.originalname)} (${uploadedFile.size} bytes)`,
+    });
 
     res.status(201).json({ attachment });
   })
