@@ -1,9 +1,10 @@
-import { Check, Copy, ExternalLink, Printer, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, ImageDown, Printer, Share2, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { CaseItem } from '../types';
+import { renderQrReceiptPng } from '../utils/qrReceiptImage';
 import { formatThaiDateTime } from '../utils/status';
 import { PriorityBadge, StatusBadge } from './StatusBadge';
 
@@ -15,6 +16,9 @@ export function QrReceiptModal({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [busyAction, setBusyAction] = useState<'save' | 'share' | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const qrContainerRef = useRef<HTMLDivElement | null>(null);
   const trackPath = `/track/${encodeURIComponent(caseItem.tracking_code)}`;
   const fullUrl = `${window.location.origin}${trackPath}`;
 
@@ -24,6 +28,91 @@ export function QrReceiptModal({
       document.body.classList.remove('has-print-receipt');
     };
   }, []);
+
+  const showFeedback = (msg: string) => {
+    setActionFeedback(msg);
+    setTimeout(() => {
+      setActionFeedback((cur) => (cur === msg ? null : cur));
+    }, 3500);
+  };
+
+  const generateReceiptBlob = async (): Promise<Blob> => {
+    const svg = qrContainerRef.current?.querySelector('svg') ?? null;
+    return renderQrReceiptPng(caseItem, fullUrl, svg);
+  };
+
+  const triggerDownload = (blob: Blob) => {
+    const filename = `QR-${caseItem.tracking_code}.png`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const handleSaveImage = async () => {
+    setBusyAction('save');
+    try {
+      const blob = await generateReceiptBlob();
+      triggerDownload(blob);
+      showFeedback('บันทึกรูปภาพใบรับฝากเรียบร้อยแล้ว');
+    } catch {
+      showFeedback('ไม่สามารถบันทึกรูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleShareImage = async () => {
+    setBusyAction('share');
+    try {
+      const blob = await generateReceiptBlob();
+      const filename = `QR-${caseItem.tracking_code}.png`;
+      const file = new File([blob], filename, { type: 'image/png' });
+      const nav = navigator as Navigator & {
+        canShare?: (data?: ShareData) => boolean;
+      };
+
+      // Native OS Share Sheet (iOS / Android -> LINE, Telegram, WhatsApp, etc.)
+      if (typeof nav.share === 'function' && nav.canShare?.({ files: [file] })) {
+        try {
+          await nav.share({
+            files: [file],
+            title: `ใบรับฝากใบคดี ${caseItem.tracking_code}`,
+            text: `ติดตามสถานะใบคดี ${caseItem.tracking_code} โรงพยาบาลเจาะไอร้อง\n${fullUrl}`,
+          });
+          showFeedback('แชร์รูปภาพเรียบร้อยแล้ว');
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return; // User cancelled share sheet
+          }
+        }
+      }
+
+      // Desktop fallback: copy PNG image to clipboard for instant Ctrl+V into LINE / Telegram
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          showFeedback('คัดลอกรูปแล้ว สามารถกดวาง (Ctrl+V) ใน LINE / Telegram ได้ทันที');
+          return;
+        } catch {
+          // fall through to download
+        }
+      }
+
+      // Final fallback: save image so user can attach to LINE / Telegram
+      triggerDownload(blob);
+      showFeedback('บันทึกรูปภาพแล้ว สามารถส่งต่อใน LINE / Telegram ได้ทันที');
+    } catch {
+      showFeedback('ไม่สามารถสร้างรูปสำหรับแชร์ได้');
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const handleCopy = async () => {
     try {
@@ -89,7 +178,10 @@ export function QrReceiptModal({
           </div>
 
           <div className="my-5 flex justify-center">
-            <div className="rounded-2xl border-2 border-teal-100 bg-white p-4 shadow-sm">
+            <div
+              ref={qrContainerRef}
+              className="rounded-2xl border-2 border-teal-100 bg-white p-4 shadow-sm"
+            >
               <QRCodeSVG
                 value={fullUrl}
                 size={176}
@@ -133,30 +225,57 @@ export function QrReceiptModal({
         </div>
 
         {/* Actions */}
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5 no-print">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-          >
-            {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-            {copied ? 'คัดลอกลิงก์แล้ว' : 'คัดลอกลิงก์'}
-          </button>
-          <Link
-            to={trackPath}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-          >
-            <ExternalLink className="h-4 w-4" />
-            หน้าติดตาม
-          </Link>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-800"
-          >
-            <Printer className="h-4 w-4" />
-            พิมพ์ใบรับฝาก
-          </button>
+        <div className="space-y-2.5 border-t border-slate-100 bg-slate-50 px-5 py-3.5 no-print">
+          {actionFeedback && (
+            <div className="rounded-lg bg-teal-50 px-3 py-1.5 text-center text-xs font-medium text-teal-800 ring-1 ring-teal-200/70">
+              {actionFeedback}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleShareImage}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+            >
+              <Share2 className="h-4 w-4" />
+              {busyAction === 'share' ? 'กำลังสร้างรูป...' : 'แชร์รูป (LINE/Telegram)'}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleSaveImage}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:opacity-60"
+            >
+              <ImageDown className="h-4 w-4" />
+              {busyAction === 'save' ? 'กำลังบันทึก...' : 'บันทึกเป็นรูป'}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+              {copied ? 'คัดลอกลิงก์แล้ว' : 'คัดลอกลิงก์'}
+            </button>
+            <Link
+              to={trackPath}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              <ExternalLink className="h-4 w-4" />
+              หน้าติดตาม
+            </Link>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-800"
+            >
+              <Printer className="h-4 w-4" />
+              พิมพ์ใบรับฝาก
+            </button>
+          </div>
         </div>
       </div>
     </div>,
