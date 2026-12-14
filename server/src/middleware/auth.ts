@@ -73,17 +73,22 @@ export async function isLoginThrottled(req: Request, username: string): Promise<
       effectiveCutoff
     );
 
-    const sinceIso =
-      lastSuccess?.created_at && lastSuccess.created_at > effectiveCutoff
-        ? lastSuccess.created_at
-        : effectiveCutoff;
+    const hasNewerSuccess =
+      Boolean(lastSuccess?.created_at) && lastSuccess!.created_at >= effectiveCutoff;
 
-    const failedRow = await db.get<{ cnt: number | string }>(
-      `SELECT COUNT(*) AS cnt FROM audit_log
-       WHERE LOWER(username) = ? AND action = 'LOGIN_FAILED' AND created_at > ?`,
-      normalized,
-      sinceIso
-    );
+    const failedRow = hasNewerSuccess
+      ? await db.get<{ cnt: number | string }>(
+          `SELECT COUNT(*) AS cnt FROM audit_log
+           WHERE LOWER(username) = ? AND action = 'LOGIN_FAILED' AND created_at > ?`,
+          normalized,
+          lastSuccess!.created_at
+        )
+      : await db.get<{ cnt: number | string }>(
+          `SELECT COUNT(*) AS cnt FROM audit_log
+           WHERE LOWER(username) = ? AND action = 'LOGIN_FAILED' AND created_at >= ?`,
+          normalized,
+          effectiveCutoff
+        );
 
     const failedCount = Number(failedRow?.cnt ?? 0);
     if (failedCount >= LOGIN_THROTTLE_MAX_ATTEMPTS) {

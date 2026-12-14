@@ -27,8 +27,6 @@ import {
   STATUS_META,
 } from '../utils/status';
 
-const SAMPLE_CODES = ['CASE-2026-0001', 'CASE-2026-0002', 'CASE-2026-0005'];
-
 export function PublicTrackPage() {
   const { code } = useParams<{ code?: string }>();
   const navigate = useNavigate();
@@ -153,20 +151,6 @@ export function PublicTrackPage() {
               </button>
             </div>
           </form>
-
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs text-teal-100">
-            <span>ตัวอย่างรหัส:</span>
-            {SAMPLE_CODES.map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => navigate(`/track/${sample}`)}
-                className="rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-white transition hover:bg-white/25"
-              >
-                {sample}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 

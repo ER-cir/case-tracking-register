@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { isProductionEnv } from '../middleware/auth.js';
 import { db } from './database.js';
 
 const DEFAULT_SETTINGS: Record<string, string> = {
@@ -28,7 +29,12 @@ export async function seedDatabase(): Promise<void> {
     );
   }
 
-  // 2. Check if users already seeded
+  // 2. Never seed demo users/cases in production (Vercel / NODE_ENV=production)
+  if (isProductionEnv()) {
+    return;
+  }
+
+  // 3. Check if users already seeded
   const existingUsers = await db.get<{ count: number | string }>(
     'SELECT COUNT(*) as count FROM users'
   );
