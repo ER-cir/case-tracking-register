@@ -73,6 +73,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    if (res.status === 413) {
+      throw new ApiError(
+        'ขนาดไฟล์แนบใหญ่เกินขีดจำกัด 4 MB ของเซิร์ฟเวอร์ กรุณาลดขนาดหรือบีบอัดไฟล์ก่อนอัปโหลด',
+        413
+      );
+    }
     const msg =
       (data && typeof data.error === 'string' && data.error) ||
       (data && typeof data.message === 'string' && data.message) ||

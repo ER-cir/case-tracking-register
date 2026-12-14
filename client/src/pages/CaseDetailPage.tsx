@@ -27,6 +27,7 @@ import { PriorityBadge, StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import type { CaseAttachment, CaseItem, CaseStatus, TimelineEntry, User } from '../types';
+import { prepareUploadFile } from '../utils/fileUpload';
 import { formatThaiDate, formatThaiDateTime, getSlaLabel } from '../utils/status';
 
 export function CaseDetailPage() {
@@ -171,8 +172,9 @@ export function CaseDetailPage() {
     setUploadingFile(true);
     setActionError(null);
     try {
-      await api.uploadAttachment(caseItem.id, file);
-      pushLocalToast('อัปโหลดเอกสารสำเร็จ', file.name, caseItem.id);
+      const { file: readyFile } = await prepareUploadFile(file);
+      await api.uploadAttachment(caseItem.id, readyFile);
+      pushLocalToast('อัปโหลดเอกสารสำเร็จ', readyFile.name, caseItem.id);
       await load();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'อัปโหลดไฟล์ไม่สำเร็จ');

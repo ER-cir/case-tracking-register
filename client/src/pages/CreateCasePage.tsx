@@ -14,6 +14,7 @@ import { QrReceiptModal } from '../components/QrReceiptModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import type { CaseItem, CasePriority, User } from '../types';
+import { formatFileSize, prepareUploadFile } from '../utils/fileUpload';
 import { CASE_TYPE_OPTIONS } from '../utils/status';
 
 export function CreateCasePage() {
@@ -39,6 +40,29 @@ export function CreateCasePage() {
   const [description, setDescription] = useState('');
   const [assignedDoctorId, setAssignedDoctorId] = useState<string>('');
   const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachmentNote, setAttachmentNote] = useState<string | null>(null);
+
+  const handleSelectAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    e.target.value = '';
+    if (!rawFile) return;
+    setError(null);
+    setAttachmentNote(null);
+    try {
+      const { file: readyFile, wasCompressed, originalSize } = await prepareUploadFile(rawFile);
+      setAttachment(readyFile);
+      if (wasCompressed) {
+        setAttachmentNote(
+          `ย่อขนาดรูปอัตโนมัติ ${formatFileSize(originalSize)} → ${formatFileSize(readyFile.size)}`
+        );
+      } else {
+        setAttachmentNote(formatFileSize(readyFile.size));
+      }
+    } catch (err) {
+      setAttachment(null);
+      setError(err instanceof Error ? err.message : 'ไม่สามารถใช้ไฟล์นี้ได้');
+    }
+  };
 
   const [doctors, setDoctors] = useState<User[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -314,11 +338,19 @@ export function CreateCasePage() {
           </h2>
           <div className="mt-3">
             {attachment ? (
-              <div className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-3 text-sm">
-                <span className="truncate font-medium text-teal-900">{attachment.name}</span>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/60 px-4 py-3 text-sm">
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-teal-900">{attachment.name}</div>
+                  {attachmentNote && (
+                    <div className="text-[11px] text-teal-700">{attachmentNote}</div>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => setAttachment(null)}
+                  onClick={() => {
+                    setAttachment(null);
+                    setAttachmentNote(null);
+                  }}
                   className="rounded-lg p-1 text-teal-700 hover:bg-teal-100"
                 >
                   <X className="h-4 w-4" />
@@ -328,13 +360,15 @@ export function CreateCasePage() {
               <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center transition hover:border-teal-400 hover:bg-teal-50/30">
                 <Upload className="h-6 w-6 text-slate-400" />
                 <span className="mt-2 text-xs font-semibold text-slate-700">
-                  คลิกเพื่อเลือกไฟล์แนบ (ขนาดไม่เกิน 10MB)
+                  คลิกเพื่อเลือกไฟล์แนบ (ขนาดไม่เกิน 4 MB)
                 </span>
-                <span className="mt-0.5 text-[11px] text-slate-400">รองรับ PDF, PNG, JPG</span>
+                <span className="mt-0.5 text-[11px] text-slate-400">
+                  รองรับ PDF, PNG, JPG • รูปถ่ายจากมือถือจะถูกย่อขนาดอัตโนมัติ
+                </span>
                 <input
                   type="file"
                   accept=".pdf,image/*"
-                  onChange={(e) => setAttachment(e.target.files?.[0] || null)}
+                  onChange={handleSelectAttachment}
                   className="hidden"
                 />
               </label>
