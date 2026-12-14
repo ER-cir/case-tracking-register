@@ -71,7 +71,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       : []),
     ...(canViewDuty ? [{ to: '/duty', label: 'ตารางแพทย์เวร', icon: CalendarClock, end: true }] : []),
     ...(canManageUsers ? [{ to: '/users', label: 'จัดการผู้ใช้งาน', icon: Users, end: true }] : []),
-    ...(user.role === 'ADMIN'
+    ...(hasPermission('audit.view')
       ? [{ to: '/audit-logs', label: 'ประวัติการใช้งาน (Log)', icon: ScrollText, end: true }]
       : []),
     { to: '/settings', label: 'ตั้งค่า & แจ้งเตือน', icon: Settings, end: true },
@@ -207,8 +207,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Admin Audit Log Top-Bar Button (Desktop & Mobile) */}
-            {user.role === 'ADMIN' && (
+            {/* Audit Log Top-Bar Button (Desktop & Mobile) */}
+            {hasPermission('audit.view') && (
               <NavLink
                 to="/audit-logs"
                 className={({ isActive }) =>

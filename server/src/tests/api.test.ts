@@ -753,10 +753,10 @@ describe('Police Case Expedite / Nudge API (POST /api/cases/:id/expedite)', () =
 });
 
 describe('Role & User Permission System (/api/permissions)', () => {
-  test('GET /api/permissions returns all 11 definitions, default role_permissions, and my_permissions', async () => {
+  test('GET /api/permissions returns all 12 definitions, default role_permissions, and my_permissions', async () => {
     const res = await api('/api/permissions', { token: tokens.nurse1 });
     assert.equal(res.status, 200);
-    assert.equal(res.json.definitions.length, 11);
+    assert.equal(res.json.definitions.length, 12);
 
     const keys = res.json.definitions.map((d: { key: string }) => d.key);
     for (const expectedKey of [
@@ -771,6 +771,7 @@ describe('Role & User Permission System (/api/permissions)', () => {
       'duty.manage',
       'users.manage',
       'settings.manage',
+      'audit.view',
     ]) {
       assert.ok(keys.includes(expectedKey), `Missing permission definition: ${expectedKey}`);
     }
@@ -1047,12 +1048,33 @@ describe('Security & Governance Controls', () => {
     assert.match(created.json.case.tracking_code, /^CASE-\d{4}-\d{4}-[A-Z2-7]{4}$/);
   });
 
-  test('GET /api/audit-logs enforces ADMIN-only access and supports filtering', async () => {
-    // Non-admin roles must be rejected with 403
-    for (const roleUser of ['police1', 'nurse1', 'doctor1']) {
+  test('GET /api/audit-logs enforces audit.view permission (NURSE & ADMIN allowed by default, POLICE/DOCTOR denied) and supports filtering', async () => {
+    // Roles without audit.view must be rejected with 403
+    for (const roleUser of ['police1', 'doctor1']) {
       const denied = await api('/api/audit-logs', { token: tokens[roleUser] });
       assert.equal(denied.status, 403, `${roleUser} should not access audit-logs`);
     }
+
+    // NURSE has audit.view by default
+    const nurseAllowed = await api('/api/audit-logs?limit=10', { token: tokens.nurse1 });
+    assert.equal(nurseAllowed.status, 200);
+    assert.ok(Array.isArray(nurseAllowed.json.logs));
+
+    // Dynamically revoking audit.view from NURSE blocks access with 403, then restore
+    const revokeNurse = await api('/api/permissions/roles/NURSE', {
+      method: 'PUT',
+      token: tokens.nurse1,
+      body: { permissions: { 'audit.view': false } },
+    });
+    assert.equal(revokeNurse.status, 200);
+    const nurseDenied = await api('/api/audit-logs?limit=10', { token: tokens.nurse1 });
+    assert.equal(nurseDenied.status, 403);
+    const restoreNurse = await api('/api/permissions/roles/NURSE', {
+      method: 'PUT',
+      token: tokens.nurse1,
+      body: { permissions: { 'audit.view': true } },
+    });
+    assert.equal(restoreNurse.status, 200);
 
     // Create a temporary ADMIN user and login
     const createAdmin = await api('/api/users', {

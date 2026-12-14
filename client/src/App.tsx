@@ -160,7 +160,7 @@ export function App() {
             <Route
               path="/audit-logs"
               element={
-                <ProtectedRoute role="ADMIN">
+                <ProtectedRoute permission="audit.view">
                   <AuditLogsPage />
                 </ProtectedRoute>
               }

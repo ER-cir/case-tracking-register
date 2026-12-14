@@ -11,7 +11,8 @@ export type PermissionKey =
   | 'case.expedite'
   | 'duty.manage'
   | 'users.manage'
-  | 'settings.manage';
+  | 'settings.manage'
+  | 'audit.view';
 
 export interface PermissionDefinition {
   key: PermissionKey;

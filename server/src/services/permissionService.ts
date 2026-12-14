@@ -89,6 +89,13 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     category: 'ผู้ดูแลระบบ',
     defaultRoles: ['NURSE', 'ADMIN'],
   },
+  {
+    key: 'audit.view',
+    label: 'ดูประวัติการใช้งานระบบ (Audit Log)',
+    description: 'สามารถดูประวัติการเข้าสู่ระบบ การเปลี่ยนรหัสผ่าน และการทำรายการใบคดีทั้งหมดในระบบ',
+    category: 'ผู้ดูแลระบบ',
+    defaultRoles: ['NURSE', 'ADMIN'],
+  },
 ] as const;
 
 export const PERMISSION_KEYS: readonly PermissionKey[] = PERMISSION_DEFINITIONS.map((d) => d.key);

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db/database.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth } from '../middleware/auth.js';
+import { requirePermission } from '../services/permissionService.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 export interface AuditLogRecord {
@@ -16,11 +17,11 @@ export interface AuditLogRecord {
 
 const router = Router();
 
-// GET /api/audit-logs?action=&search=&limit=50&offset=0 (ADMIN only)
+// GET /api/audit-logs?action=&search=&limit=50&offset=0 (requires audit.view permission)
 router.get(
   '/',
   requireAuth,
-  requireRole('ADMIN'),
+  requirePermission('audit.view'),
   asyncHandler(async (req, res) => {
     const actionFilter = typeof req.query.action === 'string' ? req.query.action.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
