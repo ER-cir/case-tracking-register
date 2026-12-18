@@ -355,6 +355,7 @@ function createSqliteSchema(sqlite: SqliteDatabaseSync): void {
       target_type TEXT NOT NULL DEFAULT '',
       target_id TEXT NOT NULL DEFAULT '',
       details TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -381,6 +382,12 @@ function createSqliteSchema(sqlite: SqliteDatabaseSync): void {
   const userColNames = new Set(userCols.map((c) => c.name));
   if (!userColNames.has('custom_permissions_json')) {
     sqlite.exec('ALTER TABLE users ADD COLUMN custom_permissions_json TEXT;');
+  }
+
+  const auditCols = sqlite.prepare('PRAGMA table_info(audit_log)').all() as Array<{ name: string }>;
+  const auditColNames = new Set(auditCols.map((c) => c.name));
+  if (!auditColNames.has('ip_address')) {
+    sqlite.exec("ALTER TABLE audit_log ADD COLUMN ip_address TEXT NOT NULL DEFAULT '';");
   }
 }
 
@@ -496,6 +503,7 @@ async function createPostgresSchema(pool: Pool): Promise<void> {
       target_type TEXT NOT NULL DEFAULT '',
       target_id TEXT NOT NULL DEFAULT '',
       details TEXT NOT NULL DEFAULT '',
+      ip_address TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
     );
 
@@ -513,5 +521,6 @@ async function createPostgresSchema(pool: Pool): Promise<void> {
     ALTER TABLE cases ADD COLUMN IF NOT EXISTS expedite_count INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE cases ADD COLUMN IF NOT EXISTS last_expedited_at TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_permissions_json TEXT;
+    ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS ip_address TEXT NOT NULL DEFAULT '';
   `);
 }

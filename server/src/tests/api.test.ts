@@ -1456,4 +1456,24 @@ describe('Security & Governance Controls', () => {
       else process.env.GOOGLE_OAUTH_REFRESH_TOKEN = prevRefresh;
     }
   });
+
+  test('Audit log records client IP address (including X-Forwarded-For) and supports searching by IP', async () => {
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '203.150.10.25, 10.0.0.1',
+      },
+      body: JSON.stringify({ username: 'nurse1', password: '123456' }),
+    });
+    assert.equal(loginRes.status, 200);
+
+    const searchRes = await api('/api/audit-logs?search=203.150.10.25', {
+      token: tokens.nurse1,
+    });
+    assert.equal(searchRes.status, 200);
+    assert.ok(searchRes.json.logs.length >= 1, 'Should find audit log entry by IP address');
+    assert.equal(searchRes.json.logs[0].ip_address, '203.150.10.25');
+    assert.equal(searchRes.json.logs[0].action, 'LOGIN_SUCCESS');
+  });
 });

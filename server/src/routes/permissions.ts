@@ -81,6 +81,7 @@ router.put(
       targetType: 'role',
       targetId: rawRole,
       details: `ปรับปรุงสิทธิ์บทบาท ${rawRole} (${Object.keys(validated).join(', ')})`,
+      req,
     });
 
     res.json({
@@ -105,6 +106,7 @@ router.post(
       targetType: 'role',
       targetId: 'ALL',
       details: 'คืนค่าสิทธิ์การใช้งานทุกบทบาทเป็นค่าเริ่มต้น',
+      req,
     });
     res.json({ role_permissions });
   })

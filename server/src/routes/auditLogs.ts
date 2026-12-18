@@ -12,6 +12,7 @@ export interface AuditLogRecord {
   target_type: string;
   target_id: string;
   details: string;
+  ip_address: string;
   created_at: string;
 }
 
@@ -42,16 +43,16 @@ router.get(
     if (search) {
       const pattern = `%${search}%`;
       conditions.push(
-        '(username LIKE ? OR action LIKE ? OR target_type LIKE ? OR target_id LIKE ? OR details LIKE ?)'
+        '(username LIKE ? OR action LIKE ? OR target_type LIKE ? OR target_id LIKE ? OR details LIKE ? OR ip_address LIKE ?)'
       );
-      params.push(pattern, pattern, pattern, pattern, pattern);
+      params.push(pattern, pattern, pattern, pattern, pattern, pattern);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const [logs, totalRow, actionRows] = await Promise.all([
       db.all<AuditLogRecord>(
-        `SELECT id, user_id, username, action, target_type, target_id, details, created_at
+        `SELECT id, user_id, username, action, target_type, target_id, details, ip_address, created_at
          FROM audit_log
          ${whereClause}
          ORDER BY created_at DESC, id DESC

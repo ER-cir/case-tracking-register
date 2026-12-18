@@ -193,6 +193,7 @@ router.post(
       targetType: 'user',
       targetId: user?.id ?? Number(result.lastInsertRowid),
       details: `สร้างบัญชีผู้ใช้ ${username} (${role})`,
+      req,
     });
     res.status(201).json({ user });
   })
@@ -309,6 +310,7 @@ router.patch(
       targetType: 'user',
       targetId: userId,
       details: `แก้ไขข้อมูลผู้ใช้ ${existing.username} (${nextRole})${pwChanged ? ' [รีเซ็ตรหัสผ่าน]' : ''}`,
+      req,
     });
     res.json({ user });
   })
@@ -386,6 +388,7 @@ router.delete(
       targetType: 'user',
       targetId: userId,
       details: `ลบบัญชีผู้ใช้ ${existing.username}`,
+      req,
     });
     res.json({ ok: true });
   })

@@ -176,6 +176,7 @@ export interface AuditLogEntry {
   target_type: string;
   target_id: string;
   details: string;
+  ip_address?: string;
   created_at: string;
 }
 

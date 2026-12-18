@@ -132,18 +132,27 @@ export async function logAuditAction(params: {
   targetType?: string;
   targetId?: string | number | null;
   details?: string;
+  ipAddress?: string;
+  req?: Request;
 }): Promise<void> {
   try {
     const nowIso = new Date().toISOString();
+    const resolvedIp =
+      params.ipAddress !== undefined
+        ? params.ipAddress
+        : params.req
+          ? getClientIp(params.req)
+          : '';
     await db.run(
-      `INSERT INTO audit_log (user_id, username, action, target_type, target_id, details, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_log (user_id, username, action, target_type, target_id, details, ip_address, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       params.userId ?? null,
       params.username ?? '',
       params.action,
       params.targetType ?? '',
       params.targetId != null ? String(params.targetId) : '',
       params.details ?? '',
+      resolvedIp,
       nowIso
     );
   } catch (err) {

@@ -42,6 +42,7 @@ router.put(
       targetType: 'settings',
       targetId: 'app_settings',
       details: 'อัปเดตการตั้งค่าระบบ (SLA / Webhook / LINE)',
+      req,
     });
     res.json({ settings: toSafeSettings(updated) });
   })

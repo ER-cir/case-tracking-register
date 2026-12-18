@@ -637,6 +637,7 @@ router.post(
       targetType: 'case',
       targetId: caseId,
       details: `${tracking_code} (${police_station}, ความเร่งด่วน: ${priority}, สถานะ: ${status})`,
+      req,
     });
 
     const details = await getCaseDetails(caseId);
@@ -774,6 +775,7 @@ router.get(
       targetType: 'case',
       targetId: '',
       details: `ส่งออกรายงานทะเบียนใบคดี CSV จำนวน ${cases.length} รายการ (status=${String(status || 'ALL')}, priority=${String(priority || 'ALL')})`,
+      req,
     });
 
     const dateTag = new Date().toISOString().slice(0, 10);
@@ -1073,6 +1075,7 @@ router.post(
       targetType: 'case',
       targetId: caseId,
       details: `${existing.tracking_code}: ${fromStatus} -> ${targetStatus}${comment ? ` (${comment})` : ''}`,
+      req,
     });
 
     const details = await getCaseDetails(caseId);
@@ -1197,6 +1200,7 @@ router.post(
       targetType: 'case',
       targetId: caseId,
       details: `${existing.tracking_code} (ครั้งที่ ${nextExpediteCount}${upgradePriority ? ', ปรับเป็น URGENT' : ''}): ${reason}`,
+      req,
     });
 
     const details = await getCaseDetails(caseId);
@@ -1272,6 +1276,7 @@ router.post(
       targetType: 'case',
       targetId: caseId,
       details: `แนบไฟล์ ${fixOriginalName(uploadedFile.originalname)} (${uploadedFile.size} bytes)`,
+      req,
     });
 
     res.status(201).json({ attachment });

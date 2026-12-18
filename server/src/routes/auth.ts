@@ -52,6 +52,7 @@ router.post(
         targetType: 'auth',
         targetId: normalizedUsername,
         details: 'เข้าสู่ระบบไม่สำเร็จ (ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง)',
+        req,
       });
       res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       return;
@@ -69,6 +70,7 @@ router.post(
       targetType: 'auth',
       targetId: user.id,
       details: `เข้าสู่ระบบสำเร็จ (${user.role})`,
+      req,
     });
     res.json({ token, user: safeUser });
   })
@@ -119,6 +121,7 @@ router.patch(
       targetType: 'user',
       targetId: user.id,
       details: 'ผู้ใช้เปลี่ยนรหัสผ่านด้วยตนเอง',
+      req,
     });
 
     res.json({ ok: true, message: 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว' });

@@ -149,7 +149,7 @@ export function AuditLogsPage() {
             type="text"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="ค้นหาชื่อผู้ใช้, กิจกรรม, รายละเอียด..."
+            placeholder="ค้นหาชื่อผู้ใช้, กิจกรรม, IP Address, รายละเอียด..."
             className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-teal-600"
           />
         </div>
@@ -221,6 +221,7 @@ export function AuditLogsPage() {
                 <tr>
                   <th className="px-4 py-3">วัน-เวลา</th>
                   <th className="px-4 py-3">ผู้ใช้งาน</th>
+                  <th className="px-4 py-3">IP Address</th>
                   <th className="px-4 py-3">เหตุการณ์</th>
                   <th className="px-4 py-3">เป้าหมาย</th>
                   <th className="px-4 py-3">รายละเอียด</th>
@@ -239,6 +240,9 @@ export function AuditLogsPage() {
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold text-slate-800">
                         {entry.username || '-'}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">
+                        {entry.ip_address || '-'}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <span
