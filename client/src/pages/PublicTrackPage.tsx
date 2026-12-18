@@ -195,63 +195,65 @@ export function PublicTrackPage() {
               )}
 
               {/* 7-Step Visual Progress Stepper */}
-              <div className="px-6 py-6">
+              <div className="px-3 py-5 sm:px-6 sm:py-6">
                 <div className="mb-3 flex items-center justify-between text-xs font-semibold text-slate-600">
                   <span>ความคืบหน้าการดำเนินการ (7 ขั้นตอน)</span>
                   <span className="text-teal-700">
                     ขั้นตอนที่ {Math.min(currentStepIdx + 1, 7)} / 7
                   </span>
                 </div>
-                <div className="overflow-x-auto pb-2">
-                  <div className="grid min-w-[600px] grid-cols-7 gap-2">
-                    {PROGRESS_STEPS.map((stepStatus, idx) => {
-                      const meta = STATUS_META[stepStatus];
-                      const done = idx < currentStepIdx || data.status === 'DELIVERED';
-                      const active = idx === currentStepIdx && data.status !== 'DELIVERED';
-                      return (
-                        <div key={stepStatus} className="flex flex-col items-center text-center">
-                          <div className="relative flex w-full items-center justify-center">
-                            {idx > 0 && (
-                              <div
-                                className={`absolute left-0 right-1/2 top-1/2 h-1 -translate-y-1/2 ${
-                                  idx <= currentStepIdx ? 'bg-teal-600' : 'bg-slate-200'
-                                }`}
-                              />
-                            )}
-                            {idx < PROGRESS_STEPS.length - 1 && (
-                              <div
-                                className={`absolute left-1/2 right-0 top-1/2 h-1 -translate-y-1/2 ${
-                                  idx < currentStepIdx ? 'bg-teal-600' : 'bg-slate-200'
-                                }`}
-                              />
-                            )}
+                <div className="grid w-full grid-cols-7 gap-0.5 sm:gap-2">
+                  {PROGRESS_STEPS.map((stepStatus, idx) => {
+                    const meta = STATUS_META[stepStatus];
+                    const done = idx < currentStepIdx || data.status === 'DELIVERED';
+                    const active = idx === currentStepIdx && data.status !== 'DELIVERED';
+                    return (
+                      <div key={stepStatus} className="flex min-w-0 flex-col items-center text-center">
+                        <div className="relative flex w-full items-center justify-center">
+                          {idx > 0 && (
                             <div
-                              className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition ${
-                                done
-                                  ? 'bg-teal-600 text-white'
-                                  : active
-                                    ? 'bg-teal-700 text-white ring-4 ring-teal-100'
-                                    : 'border-2 border-slate-200 bg-white text-slate-400'
+                              className={`absolute left-0 right-1/2 top-1/2 h-0.5 -translate-y-1/2 sm:h-1 ${
+                                idx <= currentStepIdx ? 'bg-teal-600' : 'bg-slate-200'
                               }`}
-                            >
-                              {done ? <CheckCircle2 className="h-4 w-4" /> : idx + 1}
-                            </div>
-                          </div>
-                          <span
-                            className={`mt-2 text-[11px] font-medium leading-tight ${
-                              active
-                                ? 'font-semibold text-teal-800'
-                                : done
-                                  ? 'text-slate-700'
-                                  : 'text-slate-400'
+                            />
+                          )}
+                          {idx < PROGRESS_STEPS.length - 1 && (
+                            <div
+                              className={`absolute left-1/2 right-0 top-1/2 h-0.5 -translate-y-1/2 sm:h-1 ${
+                                idx < currentStepIdx ? 'bg-teal-600' : 'bg-slate-200'
+                              }`}
+                            />
+                          )}
+                          <div
+                            className={`relative z-10 flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold transition sm:h-8 sm:w-8 sm:text-xs ${
+                              done
+                                ? 'bg-teal-600 text-white'
+                                : active
+                                  ? 'bg-teal-700 text-white ring-2 ring-teal-100 sm:ring-4'
+                                  : 'border-2 border-slate-200 bg-white text-slate-400'
                             }`}
                           >
-                            {meta.shortLabel}
-                          </span>
+                            {done ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                            ) : (
+                              idx + 1
+                            )}
+                          </div>
                         </div>
-                      );
-                    })}
-                  </div>
+                        <span
+                          className={`mt-1.5 break-words px-0.5 text-[9px] font-medium leading-tight sm:mt-2 sm:text-[11px] ${
+                            active
+                              ? 'font-semibold text-teal-800'
+                              : done
+                                ? 'text-slate-700'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          {meta.shortLabel}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

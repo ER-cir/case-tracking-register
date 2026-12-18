@@ -409,7 +409,7 @@ export function DashboardPage() {
                   </div>
 
                   {/* 7-Step Mini Progress Bar */}
-                  <div className="mt-4 rounded-xl bg-slate-50/80 px-3.5 py-3">
+                  <div className="mt-4 rounded-xl bg-slate-50/80 px-2.5 py-3 sm:px-3.5">
                     <div className="mb-2 flex items-center justify-between text-[11px] font-semibold">
                       <span className="text-slate-600">
                         ขั้นตอนปัจจุบัน:{' '}
@@ -419,13 +419,13 @@ export function DashboardPage() {
                         {Math.min(stepIdx + 1, 7)} / 7
                       </span>
                     </div>
-                    <div className="grid grid-cols-7 gap-1.5">
+                    <div className="grid w-full grid-cols-7 gap-1 sm:gap-1.5">
                       {PROGRESS_STEPS.map((st, idx) => {
                         const done = idx < stepIdx || c.status === 'DELIVERED';
                         const active = idx === stepIdx && c.status !== 'DELIVERED';
                         const isNeedsInfoBranch = c.status === 'NEEDS_INFO' && idx === 1;
                         return (
-                          <div key={st} className="flex flex-col items-center">
+                          <div key={st} className="flex min-w-0 flex-col items-center text-center">
                             <div
                               className={`h-2 w-full rounded-full transition-all ${
                                 isNeedsInfoBranch
@@ -438,7 +438,7 @@ export function DashboardPage() {
                               }`}
                             />
                             <span
-                              className={`mt-1 hidden truncate text-[10px] sm:block ${
+                              className={`mt-1 break-words text-[8.5px] leading-tight sm:text-[10px] ${
                                 isNeedsInfoBranch
                                   ? 'font-bold text-rose-700'
                                   : active
